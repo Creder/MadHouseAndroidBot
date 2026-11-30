@@ -1,6 +1,7 @@
 package madhouse.bot.engine.game
 
 import madhouse.bot.data.DiceSettings
+import madhouse.bot.data.JsonFiles
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -113,8 +114,7 @@ private fun decrementDicePaidCount(configFile: File): Int {
     val next = (dice.optInt("paid_count", 0) - 1).coerceAtLeast(0)
     dice.put("paid_count", next)
     root.put("dice", dice)
-    configFile.parentFile?.mkdirs()
-    configFile.writeText(root.toString(2) + "\n", Charsets.UTF_8)
+    JsonFiles.writeJson(configFile, root)
     return next
 }
 

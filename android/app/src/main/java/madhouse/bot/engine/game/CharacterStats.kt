@@ -1,5 +1,6 @@
 package madhouse.bot.engine.game
 
+import madhouse.bot.data.JsonFiles
 import madhouse.bot.data.StatUpgradeSettings
 import org.json.JSONObject
 import java.io.File
@@ -209,6 +210,5 @@ private fun progressOf(upgrade: JSONObject?): JSONObject {
 }
 
 private fun writeProgress(file: File, root: JSONObject) {
-    file.parentFile?.mkdirs()
-    file.writeText(root.toString(2) + "\n")
+    JsonFiles.writeJson(file, root)
 }

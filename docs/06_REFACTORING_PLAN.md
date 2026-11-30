@@ -37,10 +37,10 @@
 - `EngineBridge.battle: StateFlow<BattleSnapshot>`; `BattleBoard` собирает снимок из JSON участников.
 - `BossViewModel` подписан напрямую; `BattleText.kt` / `parseBattlePanel` удалены.
 
-### 1.3 Atomic JSON
+### 1.3 Atomic JSON — **сделано**
 
-- `JsonFiles.writeAtomic` — общий паттерн из `Drops.kt`.
-- Перевести важные записи (`boss_drops.json`, config).
+- `data/JsonFiles.kt`: `writeAtomic`, `writeJson`, `unescapeJsonUnicode`.
+- `boss_clicker.json`, `boss_drops.json` (`DropDb.save`), `works.json`/`gear.json`/`stash.json`, `stat_progress`, `pvp_energy_refills`, сканы каталога — через общий helper.
 
 ## Фаза 2 — Нарезка файлов
 

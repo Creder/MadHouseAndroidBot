@@ -145,8 +145,7 @@ class BossStore(private val context: Context) {
         if (requiredKey != null && parsed.optJSONArray(requiredKey) == null) {
             return "В файле нет списка $requiredKey"
         }
-        target.parentFile?.mkdirs()
-        target.writeText(text.trim() + "\n", Charsets.UTF_8)
+        JsonFiles.writeAtomic(target, text.trim())
         reload()
         return null
     }
@@ -162,7 +161,7 @@ class BossStore(private val context: Context) {
             )
         }
         if (!dbFile.isFile) {
-            dbFile.writeText("""{"bosses":[]}""" + "\n", Charsets.UTF_8)
+            JsonFiles.writeAtomic(dbFile, """{"bosses":[]}""")
         }
     }
 
@@ -391,7 +390,7 @@ class BossStore(private val context: Context) {
         if (parsed.optJSONArray(requiredKey) == null) {
             return "В файле нет списка $requiredKey"
         }
-        target.writeText(text, Charsets.UTF_8)
+        JsonFiles.writeAtomic(target, text.trim())
         reload()
         return null
     }
@@ -638,7 +637,7 @@ class BossStore(private val context: Context) {
     }
 
     private fun writeRoot(root: JSONObject) {
-        configFile.writeText(unescapeUnicode(root.toString(2)) + "\n", Charsets.UTF_8)
+        JsonFiles.writeJson(configFile, root, unescapeUnicode = true)
     }
 
     private fun readConfigured(config: JSONObject?): List<ConfigBoss> {
@@ -806,8 +805,7 @@ class BossStore(private val context: Context) {
 
     fun writeStatProgress(root: JSONObject) {
         val file = File(context.filesDir, "stat_progress.json")
-        file.parentFile?.mkdirs()
-        file.writeText(root.toString(2) + "\n")
+        JsonFiles.writeJson(file, root)
         statProgress = readStatProgress()
     }
 
@@ -886,7 +884,3 @@ private fun normalizeInvite(value: Any?): String = when (value) {
 private fun jsonNumber(value: Double): Number =
     if (value % 1.0 == 0.0) value.toInt() else value
 
-private fun unescapeUnicode(text: String): String =
-    Regex("""\\u([0-9a-fA-F]{4})""").replace(text) { match ->
-        match.groupValues[1].toInt(16).toChar().toString()
-    }

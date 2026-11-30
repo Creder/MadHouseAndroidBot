@@ -52,7 +52,7 @@
 
 ## `boss_drops.json`
 
-База боссов: `updatedAt`, `bosses[]` с `id`, `name`, этаж, `killCount`, `remaining`, `unlocked`, награды и т.д. Обновляется сканом в UI и после убийств (часть записей — через `.tmp` + replace в `Drops.kt`).
+База боссов: `updatedAt`, `bosses[]` с `id`, `name`, этаж, `killCount`, `remaining`, `unlocked`, награды и т.д. Обновляется сканом в UI и после убийств; запись на диск — `JsonFiles.writeJson` (`.tmp` + rename, как раньше в `Drops.kt`).
 
 ## `works.json` / `gear.json`
 

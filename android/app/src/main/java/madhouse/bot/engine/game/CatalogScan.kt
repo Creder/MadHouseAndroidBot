@@ -1,6 +1,7 @@
 package madhouse.bot.engine.game
 
 import android.content.Context
+import madhouse.bot.data.JsonFiles
 import madhouse.bot.engine.BotEngine
 import org.json.JSONArray
 import org.json.JSONObject
@@ -298,11 +299,5 @@ private fun catalog(api: GameApi, category: Int, idKey: String): JSONArray {
 }
 
 private fun writeCatalog(file: File, root: JSONObject) {
-    val text = Regex("""\\u([0-9a-fA-F]{4})""").replace(root.toString(2)) { match ->
-        match.groupValues[1].toInt(16).toChar().toString()
-    }
-    file.parentFile?.mkdirs()
-    val tmp = File(file.parentFile, file.name + ".tmp")
-    tmp.writeText(text + "\n")
-    if (!tmp.renameTo(file)) file.writeText(text + "\n")
+    JsonFiles.writeJson(file, root, unescapeUnicode = true)
 }

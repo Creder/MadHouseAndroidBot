@@ -1,5 +1,6 @@
 package madhouse.bot.engine.game
 
+import madhouse.bot.data.JsonFiles
 import madhouse.bot.data.PvpSettings
 import org.json.JSONArray
 import org.json.JSONObject
@@ -201,8 +202,7 @@ private fun writePvpRefillRoot(file: File, root: JSONObject) {
     if (root.optString("date").isBlank()) {
         root.put("date", LocalDate.now().toString())
     }
-    file.parentFile?.mkdirs()
-    file.writeText(root.toString(2) + "\n", Charsets.UTF_8)
+    JsonFiles.writeJson(file, root)
 }
 
 private fun JSONObject.copyEnergy(next: JSONObject?): JSONObject {

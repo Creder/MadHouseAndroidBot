@@ -1,5 +1,6 @@
 package madhouse.bot.engine.game
 
+import madhouse.bot.data.JsonFiles
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -128,12 +129,7 @@ private fun noteWorkCycles(file: File, workId: Int, cycles: Int) {
         }
     }
     if (!found) return
-    val text = Regex("""\\u([0-9a-fA-F]{4})""").replace(root.toString(2)) { match ->
-        match.groupValues[1].toInt(16).toChar().toString()
-    }
-    val tmp = File(file.parentFile, file.name + ".tmp")
-    tmp.writeText(text + "\n")
-    if (!tmp.renameTo(file)) file.writeText(text + "\n")
+    JsonFiles.writeJson(file, root, unescapeUnicode = true)
 }
 
 private fun nextTask(tasks: JSONArray?): JSONObject? {
@@ -252,12 +248,7 @@ private fun noteGear(file: File, kind: String, id: Int, level: Int, cap: Int, co
 }
 
 private fun writePretty(file: File, root: JSONObject) {
-    val text = Regex("""\\u([0-9a-fA-F]{4})""").replace(root.toString(2)) { match ->
-        match.groupValues[1].toInt(16).toChar().toString()
-    }
-    val tmp = File(file.parentFile, file.name + ".tmp")
-    tmp.writeText(text + "\n")
-    if (!tmp.renameTo(file)) file.writeText(text + "\n")
+    JsonFiles.writeJson(file, root, unescapeUnicode = true)
 }
 
 fun runMutagens(api: GameApi, targets: Map<String, Int>, stopped: () -> Boolean) {

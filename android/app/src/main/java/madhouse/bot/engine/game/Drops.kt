@@ -1,5 +1,6 @@
 package madhouse.bot.engine.game
 
+import madhouse.bot.data.JsonFiles
 import madhouse.bot.engine.EngineBridge
 import org.json.JSONArray
 import org.json.JSONObject
@@ -50,11 +51,7 @@ class DropDb(private val file: File) {
     fun name(id: Int): String = find(id)?.optString("name").orEmpty().ifBlank { id.toString() }
 
     fun save() {
-        val text = unescape(root.toString(2)) + "\n"
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(text)
-        if (!tmp.renameTo(file)) file.writeText(text)
+        JsonFiles.writeJson(file, root, unescapeUnicode = true)
     }
 
     fun syncStatistics(api: GameApi): Boolean {
@@ -242,9 +239,6 @@ private fun matchIndex(remaining: JSONArray, drop: JSONObject): Int {
     }
     return if (hits.size == 1) hits[0] else -1
 }
-
-private fun unescape(text: String): String =
-    Regex("""\\u([0-9a-fA-F]{4})""").replace(text) { it.groupValues[1].toInt(16).toChar().toString() }
 
 fun sleepMs(ms: Long, stopped: () -> Boolean) {
     var left = ms

@@ -24,7 +24,7 @@ madhouse.bot/
   MainActivity.kt
   BossViewModel.kt
   auth/       GameAuth, TelegramAuth, TelegramPromptBus
-  data/       BossStore, BotConfig, JsonConfig, BossModels, SideSettings, GearUpgrade
+  data/       BossStore, BotConfig, JsonConfig, JsonFiles, BossModels, SideSettings, GearUpgrade
   engine/     BotEngine, EngineBridge
   engine/game/  GameApi, BossRunner, BattleHub, Combat, Sides, Drops, …
   service/    BotService
