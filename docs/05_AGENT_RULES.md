@@ -16,7 +16,7 @@
 
 | Область | Файлы |
 |---------|--------|
-| UI / вкладки | `ui/BossScreen.kt`, `ui/SideScreens.kt` |
+| UI / вкладки | `ui/BossScreen.kt`, `ui/tabs/*`, `ui/boss/*` |
 | Состояние | `BossViewModel.kt` |
 | JSON / импорт | `data/BossStore.kt`, `data/BossModels.kt` |
 | Цикл боссов | `engine/loop/BossRunner.kt`, `BotEngine.kt` |

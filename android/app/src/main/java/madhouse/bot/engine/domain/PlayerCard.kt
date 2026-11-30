@@ -1,8 +1,7 @@
 package madhouse.bot.engine.domain
 
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import madhouse.bot.engine.EngineRuntime
 import org.json.JSONObject
 
 data class PlayerCard(
@@ -20,63 +19,17 @@ data class PlayerCard(
     val message: String? = null,
 )
 
+/** Фасад к [EngineRuntime.player]. */
 object PlayerBoard {
-    private val _card = MutableStateFlow(PlayerCard())
-    val card: StateFlow<PlayerCard> = _card.asStateFlow()
+    val card: StateFlow<PlayerCard> get() = EngineRuntime.player.card
 
-    fun publish(next: PlayerCard) {
-        synchronized(this) {
-            val prev = _card.value
-            _card.value = next.copy(
-                level = next.level ?: prev.level,
-                currentExp = next.currentExp ?: prev.currentExp,
-                expToNext = next.expToNext ?: prev.expToNext,
-                nickname = next.nickname.ifBlank { prev.nickname },
-                energy = next.energy ?: prev.energy,
-                energyMax = next.energyMax ?: prev.energyMax,
-                gold = next.gold ?: prev.gold,
-                pills = next.pills ?: prev.pills,
-                bucks = next.bucks ?: prev.bucks,
-                combatRating = next.combatRating ?: prev.combatRating,
-                stats = next.stats.ifEmpty { prev.stats },
-            )
-        }
-    }
+    fun publish(next: PlayerCard) = EngineRuntime.player.publish(next)
 
-    fun noteCombatRating(value: Long) {
-        if (value <= 0) return
-        synchronized(this) {
-            _card.value = _card.value.copy(combatRating = value, message = null)
-        }
-    }
+    fun noteCombatRating(value: Long) = EngineRuntime.player.noteCombatRating(value)
 
-    /** Level and current XP arrive on boss.room.settled, next to wallet. /api/me does not have them. */
-    fun noteFight(payload: JSONObject) {
-        val exp = payload.optJSONObject("exp")
-        val wallet = payload.optJSONObject("wallet")
-            ?: payload.optJSONObject("reward")?.optJSONObject("wallet")
-        synchronized(this) {
-            val cur = _card.value
-            _card.value = cur.copy(
-                level = exp?.long("level") ?: cur.level,
-                currentExp = exp?.long("currentExp") ?: cur.currentExp,
-                expToNext = exp?.long("expToNextLevel") ?: cur.expToNext,
-                gold = wallet?.long("gold") ?: cur.gold,
-                pills = wallet?.long("pills") ?: cur.pills,
-                bucks = wallet?.long("dollar") ?: cur.bucks,
-                message = null,
-            )
-        }
-    }
+    fun noteFight(payload: JSONObject) = EngineRuntime.player.noteFight(payload)
 
-    fun noteLevel(level: Long) {
-        if (level <= 0) return
-        synchronized(this) {
-            val cur = _card.value
-            if (cur.level != null && cur.level >= level) return
-            _card.value = cur.copy(level = level, message = null)
-        }
-    }
+    fun noteLevel(level: Long) = EngineRuntime.player.noteLevel(level)
 }
 
 fun readPlayer(me: JSONObject): PlayerCard {

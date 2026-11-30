@@ -6,7 +6,7 @@
 |---|---|
 | **Продукт** | Android-бот для MadHouse (Telegram mini-app), личный sideload |
 | **Модуль** | Gradle `:app`, `madhouse.bot` |
-| **UI** | Jetpack Compose — `BossScreen`, `SideScreens.kt` |
+| **UI** | Jetpack Compose — `BossScreen`, `ui/tabs/*` |
 | **Движок** | `BotEngine` → `BossRunner` (OkHttp + `BattleHub`) |
 | **Фон** | `BotService` + `PARTIAL_WAKE_LOCK` |
 | **Telegram** | TDLib (`TelegramAuth`) |

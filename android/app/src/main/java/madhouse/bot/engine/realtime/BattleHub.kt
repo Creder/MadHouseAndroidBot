@@ -11,9 +11,6 @@ import madhouse.bot.engine.domain.PlayerBoard
 
 import madhouse.bot.engine.network.GameApi
 
-import madhouse.bot.data.BattleParticipant
-import madhouse.bot.data.BattleSnapshot
-import madhouse.bot.data.toBattleParticipants
 import madhouse.bot.engine.EngineBridge
 import org.json.JSONArray
 import okhttp3.OkHttpClient
@@ -252,47 +249,15 @@ class BattleHub(
     }
 }
 
+/** Фасад к [madhouse.bot.engine.EngineRuntime.battlePanel]. */
 object BattleBoard {
-    private var bossName: String? = null
-    private var bossHealth: Int? = null
-    private var bossMaxHealth: Int? = null
-    private var elapsedLabel: String? = null
-    private var participants: List<BattleParticipant> = emptyList()
-
     fun show(
         name: String?,
         nextHp: Int?,
         nextMax: Int?,
         roster: JSONArray?,
         elapsed: String? = null,
-    ) {
-        if (!name.isNullOrBlank() && name != "—") bossName = name
-        if (nextHp != null) bossHealth = nextHp
-        if (nextMax != null) bossMaxHealth = nextMax
-        if (elapsed != null) elapsedLabel = elapsed
-        val fresh = roster?.toBattleParticipants()
-        if (!fresh.isNullOrEmpty()) participants = fresh
-        publish()
-    }
+    ) = madhouse.bot.engine.EngineRuntime.battlePanel.show(name, nextHp, nextMax, roster, elapsed)
 
-    fun clear() {
-        bossName = null
-        bossHealth = null
-        bossMaxHealth = null
-        elapsedLabel = null
-        participants = emptyList()
-        EngineBridge.postBattle(BattleSnapshot())
-    }
-
-    private fun publish() {
-        EngineBridge.postBattle(
-            BattleSnapshot(
-                bossName = bossName,
-                bossHealth = bossHealth,
-                bossMaxHealth = bossMaxHealth,
-                elapsedLabel = elapsedLabel,
-                participants = participants,
-            ),
-        )
-    }
+    fun clear() = madhouse.bot.engine.EngineRuntime.battlePanel.clear()
 }

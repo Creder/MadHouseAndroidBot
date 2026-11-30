@@ -103,39 +103,24 @@ import madhouse.bot.ui.tabs.WorksTab
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BossScreen(viewModel: BossViewModel) {
-    val floors by viewModel.floors.collectAsStateWithLifecycle()
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val message by viewModel.message.collectAsStateWithLifecycle()
+    val ui by viewModel.uiState.collectAsStateWithLifecycle()
     val running by viewModel.running.collectAsStateWithLifecycle()
     val battle by viewModel.battle.collectAsStateWithLifecycle()
     val mainLog by viewModel.mainLog.collectAsStateWithLifecycle()
     val bossLog by viewModel.bossLog.collectAsStateWithLifecycle()
     val player by viewModel.player.collectAsStateWithLifecycle()
-    val workFloors by viewModel.works.collectAsStateWithLifecycle()
     val workLog by viewModel.workLog.collectAsStateWithLifecycle()
     val scanningWorks by viewModel.scanningWorks.collectAsStateWithLifecycle()
-    val stashSets by viewModel.stashSets.collectAsStateWithLifecycle()
-    val stashLinks by viewModel.stashLinks.collectAsStateWithLifecycle()
     val scanningStash by viewModel.scanningStash.collectAsStateWithLifecycle()
     val scanningBosses by viewModel.scanningBosses.collectAsStateWithLifecycle()
-    val gear by viewModel.gear.collectAsStateWithLifecycle()
     val gearLog by viewModel.gearLog.collectAsStateWithLifecycle()
     val scanningGear by viewModel.scanningGear.collectAsStateWithLifecycle()
-    val upgradeWeaponCurrency by viewModel.upgradeWeaponCurrency.collectAsStateWithLifecycle()
-    val upgradePetCurrency by viewModel.upgradePetCurrency.collectAsStateWithLifecycle()
-    val mutagensOn by viewModel.mutagensEnabled.collectAsStateWithLifecycle()
-    val mutagenTargets by viewModel.mutagenTargets.collectAsStateWithLifecycle()
     val mutagenLog by viewModel.mutagenLog.collectAsStateWithLifecycle()
-    val diceSettings by viewModel.diceSettings.collectAsStateWithLifecycle()
     val diceLog by viewModel.diceLog.collectAsStateWithLifecycle()
-    val statUpgrades by viewModel.statUpgrades.collectAsStateWithLifecycle()
-    val statProgress by viewModel.statProgress.collectAsStateWithLifecycle()
-    val pvpSettings by viewModel.pvpSettings.collectAsStateWithLifecycle()
     val pvpLog by viewModel.pvpLog.collectAsStateWithLifecycle()
     val sessionDrops by viewModel.sessionDrops.collectAsStateWithLifecycle()
     val engineRunning by viewModel.engineRunning.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
-    val setup by viewModel.setup.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     var editedBoss by remember { mutableStateOf<BossRow?>(null) }
@@ -228,9 +213,9 @@ fun BossScreen(viewModel: BossViewModel) {
                 )
                 1 -> BossList(
                     viewModel = viewModel,
-                    floors = floors,
-                    settings = settings,
-                    message = message,
+                    floors = ui.floors,
+                    settings = ui.settings,
+                    message = ui.message,
                     running = running,
                     engineRunning = engineRunning,
                     queueCount = viewModel.queueCount,
@@ -243,7 +228,7 @@ fun BossScreen(viewModel: BossViewModel) {
                     onBoss = { editedBoss = it },
                 )
                 2 -> WorksTab(
-                    floors = workFloors,
+                    floors = ui.works,
                     log = workLog,
                     scanning = scanningWorks,
                     onScan = { viewModel.scanWorksNow() },
@@ -251,15 +236,15 @@ fun BossScreen(viewModel: BossViewModel) {
                     viewModel.setWorkEnabled(work.id, enabled)
                 }
                 3 -> GearTab(
-                    items = gear,
+                    items = ui.gear,
                     log = gearLog,
                     scanning = scanningGear,
                     gold = player.gold,
                     pills = player.pills,
-                    weaponCurrency = upgradeWeaponCurrency,
-                    petCurrency = upgradePetCurrency,
-                    statSettings = statUpgrades,
-                    statProgress = statProgress,
+                    weaponCurrency = ui.upgradeWeaponCurrency,
+                    petCurrency = ui.upgradePetCurrency,
+                    statSettings = ui.statUpgrades,
+                    statProgress = ui.statProgress,
                     onStatChange = viewModel::setStatUpgrades,
                     onRefreshStatProgress = viewModel::reloadStatProgress,
                     onFetchStatProgress = viewModel::fetchStatProgressFromServer,
@@ -270,16 +255,16 @@ fun BossScreen(viewModel: BossViewModel) {
                     viewModel.setGearPicked(item.kind, item.id, picked)
                 }
                 4 -> StashTab(
-                    floors = workFloors,
-                    stash = stashSets,
-                    stashLinks = stashLinks,
+                    floors = ui.works,
+                    stash = ui.stashSets,
+                    stashLinks = ui.stashLinks,
                     scanning = scanningStash,
                     onRefresh = { viewModel.refreshStashNow(announce = true) },
                     onOpen = { viewModel.refreshStashNow(announce = false) },
                 )
-                5 -> MutagenTab(mutagensOn, mutagenTargets, mutagenLog, viewModel::setMutagens)
-                6 -> DiceTab(diceSettings, diceLog, viewModel::setDiceSettings)
-                7 -> PvpTab(pvpSettings, player.combatRating, pvpLog, viewModel::setPvpSettings)
+                5 -> MutagenTab(ui.mutagensEnabled, ui.mutagenTargets, mutagenLog, viewModel::setMutagens)
+                6 -> DiceTab(ui.diceSettings, diceLog, viewModel::setDiceSettings)
+                7 -> PvpTab(ui.pvpSettings, player.combatRating, pvpLog, viewModel::setPvpSettings)
                 8 -> SessionDropTab(sessionDrops)
             }
         }
@@ -298,7 +283,7 @@ fun BossScreen(viewModel: BossViewModel) {
 
     if (showImports) {
         SetupSheet(
-            setup = setup,
+            setup = ui.setup,
             onDismiss = { showImports = false },
             onSaveTelegram = viewModel::saveTelegramFields,
             onSaveTelegramJson = viewModel::saveTelegramJsonText,
@@ -324,7 +309,7 @@ fun BossScreen(viewModel: BossViewModel) {
 
     if (showGlobals) {
         GlobalSettingsSheet(
-            settings = settings,
+            settings = ui.settings,
             onDismiss = { showGlobals = false },
             onSave = {
                 viewModel.updateSettings(it)

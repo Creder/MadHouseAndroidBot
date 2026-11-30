@@ -1,0 +1,199 @@
+package madhouse.bot.engine
+
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import madhouse.bot.data.BattleParticipant
+import madhouse.bot.data.BattleSnapshot
+import madhouse.bot.data.toBattleParticipants
+import madhouse.bot.engine.domain.PlayerCard
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+/**
+ * Единая точка mutable-состояния движка и моста к UI (вместо разрозненных `object`).
+ */
+object EngineRuntime {
+    val bridge = UiBridge()
+    val player = PlayerState()
+    val battlePanel = BattlePanelState()
+
+    fun onEngineStarting() {
+        bridge.clearSessionDrops()
+    }
+
+    fun onEngineStopped() {
+        battlePanel.clear()
+        bridge.postRunning(false)
+    }
+
+    class UiBridge {
+        private val main = Handler(Looper.getMainLooper())
+        private val _logs = MutableStateFlow<List<Pair<LogChannel, String>>>(emptyList())
+        private val _battle = MutableStateFlow(BattleSnapshot())
+        private val _engineRunning = MutableStateFlow(false)
+        private val _sessionDrops = MutableStateFlow<List<String>>(emptyList())
+
+        var formatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+
+        val logs: StateFlow<List<Pair<LogChannel, String>>> = _logs.asStateFlow()
+        val battle: StateFlow<BattleSnapshot> = _battle.asStateFlow()
+        val engineRunning: StateFlow<Boolean> = _engineRunning.asStateFlow()
+        val sessionDrops: StateFlow<List<String>> = _sessionDrops.asStateFlow()
+
+        fun postLog(channel: LogChannel, line: String) {
+            val fullLog = "[" + LocalDateTime.now().format(formatter) + "] " + line
+            val append = {
+                _logs.value = (_logs.value + (channel to fullLog)).takeLast(400)
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) append() else main.post(append)
+        }
+
+        fun postLog(channel: String, line: String) {
+            val resolved = LogChannel.entries.find { it.name == channel } ?: LogChannel.Main
+            postLog(resolved, line)
+        }
+
+        fun postBattle(snapshot: BattleSnapshot) {
+            val set = { _battle.value = snapshot }
+            if (Looper.myLooper() == Looper.getMainLooper()) set() else main.post(set)
+        }
+
+        fun postRunning(running: Boolean) {
+            val set = { _engineRunning.value = running }
+            if (Looper.myLooper() == Looper.getMainLooper()) set() else main.post(set)
+        }
+
+        fun clearSessionDrops() {
+            val clear = { _sessionDrops.value = emptyList() }
+            if (Looper.myLooper() == Looper.getMainLooper()) clear() else main.post(clear)
+        }
+
+        fun postSessionDrop(line: String) {
+            val stamp = "[" + LocalDateTime.now().format(formatter) + "] " + line
+            val append = {
+                _sessionDrops.value = (_sessionDrops.value + stamp).takeLast(500)
+                _logs.value = (_logs.value + (LogChannel.Drop to stamp)).takeLast(400)
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) append() else main.post(append)
+        }
+    }
+
+    class PlayerState {
+        private val _card = MutableStateFlow(PlayerCard())
+        val card: StateFlow<PlayerCard> = _card.asStateFlow()
+
+        fun publish(next: PlayerCard) {
+            synchronized(this) {
+                val prev = _card.value
+                _card.value = next.copy(
+                    level = next.level ?: prev.level,
+                    currentExp = next.currentExp ?: prev.currentExp,
+                    expToNext = next.expToNext ?: prev.expToNext,
+                    nickname = next.nickname.ifBlank { prev.nickname },
+                    energy = next.energy ?: prev.energy,
+                    energyMax = next.energyMax ?: prev.energyMax,
+                    gold = next.gold ?: prev.gold,
+                    pills = next.pills ?: prev.pills,
+                    bucks = next.bucks ?: prev.bucks,
+                    combatRating = next.combatRating ?: prev.combatRating,
+                    stats = next.stats.ifEmpty { prev.stats },
+                )
+            }
+        }
+
+        fun noteCombatRating(value: Long) {
+            if (value <= 0) return
+            synchronized(this) {
+                _card.value = _card.value.copy(combatRating = value, message = null)
+            }
+        }
+
+        fun noteFight(payload: JSONObject) {
+            val exp = payload.optJSONObject("exp")
+            val wallet = payload.optJSONObject("wallet")
+                ?: payload.optJSONObject("reward")?.optJSONObject("wallet")
+            synchronized(this) {
+                val cur = _card.value
+                _card.value = cur.copy(
+                    level = exp?.long("level") ?: cur.level,
+                    currentExp = exp?.long("currentExp") ?: cur.currentExp,
+                    expToNext = exp?.long("expToNextLevel") ?: cur.expToNext,
+                    gold = wallet?.long("gold") ?: cur.gold,
+                    pills = wallet?.long("pills") ?: cur.pills,
+                    bucks = wallet?.long("dollar") ?: cur.bucks,
+                    message = null,
+                )
+            }
+        }
+
+        fun noteLevel(level: Long) {
+            if (level <= 0) return
+            synchronized(this) {
+                val cur = _card.value
+                if (cur.level != null && cur.level >= level) return
+                _card.value = cur.copy(level = level, message = null)
+            }
+        }
+
+        private fun JSONObject.long(key: String): Long? {
+            if (!has(key) || isNull(key)) return null
+            return when (val value = opt(key)) {
+                is Int -> value.toLong()
+                is Long -> value
+                is Double -> value.toLong()
+                is String -> value.toLongOrNull()
+                else -> null
+            }
+        }
+    }
+
+    class BattlePanelState {
+        private var bossName: String? = null
+        private var bossHealth: Int? = null
+        private var bossMaxHealth: Int? = null
+        private var elapsedLabel: String? = null
+        private var participants: List<BattleParticipant> = emptyList()
+
+        fun show(
+            name: String?,
+            nextHp: Int?,
+            nextMax: Int?,
+            roster: JSONArray?,
+            elapsed: String? = null,
+        ) {
+            if (!name.isNullOrBlank() && name != "—") bossName = name
+            if (nextHp != null) bossHealth = nextHp
+            if (nextMax != null) bossMaxHealth = nextMax
+            if (elapsed != null) elapsedLabel = elapsed
+            val fresh = roster?.toBattleParticipants()
+            if (!fresh.isNullOrEmpty()) participants = fresh
+            publish()
+        }
+
+        fun clear() {
+            bossName = null
+            bossHealth = null
+            bossMaxHealth = null
+            elapsedLabel = null
+            participants = emptyList()
+            EngineRuntime.bridge.postBattle(BattleSnapshot())
+        }
+
+        private fun publish() {
+            EngineRuntime.bridge.postBattle(
+                BattleSnapshot(
+                    bossName = bossName,
+                    bossHealth = bossHealth,
+                    bossMaxHealth = bossMaxHealth,
+                    elapsedLabel = elapsedLabel,
+                    participants = participants,
+                ),
+            )
+        }
+    }
+}

@@ -2,15 +2,10 @@ package madhouse.bot.data
 
 import android.content.Context
 import android.net.Uri
-import madhouse.bot.auth.hasGameAuthSetup
-import madhouse.bot.auth.parseTelegramJson
-import madhouse.bot.auth.readTelegramFields
-import madhouse.bot.auth.readToken
-import madhouse.bot.auth.tokenFile
-import madhouse.bot.auth.writeTelegramJson
 import madhouse.bot.data.repository.BossDatabaseRepository
 import madhouse.bot.data.repository.ConfigRepository
 import madhouse.bot.data.repository.LocalJson
+import madhouse.bot.data.repository.SetupRepository
 import madhouse.bot.data.repository.WorksGearRepository
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,8 +15,17 @@ class BossStore(private val context: Context) {
     private val configRepo = ConfigRepository(context.filesDir)
     private val bossDbRepo = BossDatabaseRepository(context.filesDir)
     private val worksGearRepo = WorksGearRepository(context.filesDir)
-    private val dbFile get() = bossDbRepo.file
-    private val worksFile get() = worksGearRepo.worksFile
+    private lateinit var setupRepo: SetupRepository
+
+    init {
+        setupRepo = SetupRepository(
+            context = context,
+            configRepo = configRepo,
+            bossDbRepo = bossDbRepo,
+            worksGearRepo = worksGearRepo,
+            afterDataImport = { reload() },
+        )
+    }
 
     var rows: List<BossRow> = emptyList()
         private set
@@ -83,105 +87,31 @@ class BossStore(private val context: Context) {
         }
     }
 
-    fun readSetupSnapshot(): SetupSnapshot {
-        val root = context.filesDir
-        val token = readToken(tokenFile(root))
-        val initFile = File(root, "init_data.txt")
-        val db = readObject(dbFile)
-        val bosses = db?.optJSONArray("bosses")
-        return SetupSnapshot(
-            telegram = readTelegramFields(root),
-            telegramReady = parseTelegramJson(
-                telegramConfigFile(root).takeIf { it.isFile }?.readText().orEmpty(),
-            ) != null,
-            hasToken = token.isNotBlank() && !token.startsWith("paste "),
-            hasInitData = initFile.isFile && initFile.readText(Charsets.UTF_8).trim().contains("hash="),
-            hasConfig = configRepo.file.isFile,
-            hasDatabase = dbFile.isFile && (bosses?.length() ?: 0) > 0,
-            bossCount = bosses?.length() ?: 0,
-            canAuthenticate = hasGameAuthSetup(root),
-        )
-    }
+    fun readSetupSnapshot(): SetupSnapshot = setupRepo.readSetupSnapshot()
 
-    fun saveTelegramFields(apiId: String, apiHash: String, phone: String, bot: String): String? {
-        val id = apiId.trim().toIntOrNull()?.takeIf { it > 0 }
-            ?: return "Укажи корректный api_id"
-        val hash = apiHash.trim()
-        if (hash.length < 8) return "Укажи api_hash"
-        writeTelegramJson(context.filesDir, id, hash, phone.trim().ifBlank { null }, bot)
-        return null
-    }
+    fun saveTelegramFields(apiId: String, apiHash: String, phone: String, bot: String): String? =
+        setupRepo.saveTelegramFields(apiId, apiHash, phone, bot)
 
-    fun importTelegramJson(uri: Uri): String? {
-        val text = context.contentResolver.openInputStream(uri)?.use {
-            it.readBytes().toString(Charsets.UTF_8)
-        } ?: return "Файл не открылся"
-        return saveTelegramJsonText(text)
-    }
+    fun importTelegramJson(uri: Uri): String? = setupRepo.importTelegramJson(uri)
 
-    fun saveTelegramJsonText(text: String): String? {
-        val cfg = parseTelegramJson(text) ?: return "Нужны api_id и api_hash в JSON"
-        writeTelegramJson(context.filesDir, cfg.apiId, cfg.apiHash, cfg.phone, cfg.bot)
-        return null
-    }
+    fun saveTelegramJsonText(text: String): String? = setupRepo.saveTelegramJsonText(text)
 
-    fun saveGameTokenText(text: String): String? {
-        val token = text.trim()
-        if (token.isEmpty() || token.startsWith("paste ")) return "Пустой или негодный ключ"
-        context.filesDir.resolve("token.txt").writeText(token + "\n", Charsets.UTF_8)
-        return null
-    }
+    fun saveGameTokenText(text: String): String? = setupRepo.saveGameTokenText(text)
 
-    fun saveInitDataText(text: String): String? {
-        val initData = text.trim()
-        if (!initData.contains("hash=")) return "Строка должна содержать подписанный initData (hash=)"
-        File(context.filesDir, "init_data.txt").writeText(initData + "\n", Charsets.UTF_8)
-        return null
-    }
+    fun saveInitDataText(text: String): String? = setupRepo.saveInitDataText(text)
 
-    fun importJsonText(target: File, requiredKey: String?, text: String): String? {
-        val parsed = try {
-            JSONObject(text.trim())
-        } catch (_: Exception) {
-            return "Это не JSON"
-        }
-        if (requiredKey != null && parsed.optJSONArray(requiredKey) == null) {
-            return "В файле нет списка $requiredKey"
-        }
-        JsonFiles.writeAtomic(target, text.trim())
-        reload()
-        return null
-    }
+    fun importConfigText(text: String): String? = setupRepo.importConfigText(text)
 
-    private fun ensureBootstrapFiles() {
-        configRepo.ensureBootstrap()
-        bossDbRepo.ensureBootstrap()
-    }
+    fun importDatabaseText(text: String): String? = setupRepo.importDatabaseText(text)
 
-    private fun telegramConfigFile(root: File): File = File(root, "telegram.json")
+    fun importConfig(uri: Uri): String? = setupRepo.importConfig(uri)
 
-    fun importConfigText(text: String): String? = importJsonText(configRepo.file, "bosses", text)
+    fun importDatabase(uri: Uri): String? = setupRepo.importDatabase(uri)
 
-    fun importDatabaseText(text: String): String? = importJsonText(dbFile, "bosses", text)
+    fun importWorks(uri: Uri): String? = setupRepo.importWorks(uri)
 
-    fun importConfig(uri: Uri): String? = import(uri, configRepo.file, "bosses")
+    fun importToken(uri: Uri): String? = setupRepo.importToken(uri)
 
-    fun importDatabase(uri: Uri): String? = import(uri, dbFile, "bosses")
-
-    fun importWorks(uri: Uri): String? = import(uri, worksFile, "works")
-
-    fun importToken(uri: Uri): String? {
-        val text = context.contentResolver.openInputStream(uri)?.use {
-            it.readBytes().toString(Charsets.UTF_8).trim()
-        } ?: return "Файл не открылся"
-        if (text.isEmpty() || text.startsWith("paste ")) {
-            return "Пустой или негодный ключ"
-        }
-        context.filesDir.resolve("token.txt").writeText(text + "\n", Charsets.UTF_8)
-        return null
-    }
-
-    /** Kill count and remaining loot change in boss_drops.json while the loop runs. */
     fun refreshProgress(): Boolean {
         val (next, changed) = bossDbRepo.refreshProgress(rows)
         if (changed) rows = next
@@ -249,7 +179,6 @@ class BossStore(private val context: Context) {
         return true
     }
 
-    /** Счётчик paid_count мог изменить движок — подтянуть в UI. */
     fun refreshDicePaidCount(): Boolean {
         val config = configRepo.read() ?: return false
         val count = config.optJSONObject("dice")?.optInt("paid_count", diceSettings.paidCount)
@@ -300,20 +229,15 @@ class BossStore(private val context: Context) {
         writeConfig()
     }
 
-    private fun import(uri: Uri, target: File, requiredKey: String): String? {
-        val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-            ?: return "Файл не открылся"
-        val parsed = try {
-            JSONObject(text)
-        } catch (_: Exception) {
-            return "Это не JSON"
-        }
-        if (parsed.optJSONArray(requiredKey) == null) {
-            return "В файле нет списка $requiredKey"
-        }
-        JsonFiles.writeAtomic(target, text.trim())
-        reload()
-        return null
+    fun writeStatProgress(root: JSONObject) {
+        val file = File(context.filesDir, "stat_progress.json")
+        JsonFiles.writeJson(file, root)
+        statProgress = readStatProgress()
+    }
+
+    private fun ensureBootstrapFiles() {
+        configRepo.ensureBootstrap()
+        bossDbRepo.ensureBootstrap()
     }
 
     private fun writeConfig() {
@@ -345,7 +269,7 @@ class BossStore(private val context: Context) {
 
     private fun readStatProgress(): StatUpgradeProgress {
         val file = File(context.filesDir, "stat_progress.json")
-        val root = readObject(file) ?: return StatUpgradeProgress()
+        val root = LocalJson.read(file) ?: return StatUpgradeProgress()
         fun slot3(key: String): Triple<Int, Int, Int> {
             val node = root.optJSONObject(key) ?: return Triple(0, 0, 0)
             return Triple(
@@ -369,14 +293,6 @@ class BossStore(private val context: Context) {
             rageRemaining = rr,
         )
     }
-
-    fun writeStatProgress(root: JSONObject) {
-        val file = File(context.filesDir, "stat_progress.json")
-        JsonFiles.writeJson(file, root)
-        statProgress = readStatProgress()
-    }
-
-    private fun readObject(file: File): JSONObject? = LocalJson.read(file)
 }
 
 fun parseUsernames(value: Any?): List<String> {

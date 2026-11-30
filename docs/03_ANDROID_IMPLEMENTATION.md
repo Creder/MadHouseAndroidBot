@@ -7,8 +7,8 @@
 | Слой | Реализация |
 |------|------------|
 | UI | Jetpack Compose Material 3, `BossScreen` + `ui/tabs/*` |
-| Состояние | `BossViewModel`, `BossStore`, `StateFlow` |
-| Движок | `BotEngine` → `BossRunner` на потоке `madhouse-kotlin` |
+| Состояние | `BossViewModel.uiState`, `BossStore`, `StateFlow` |
+| Движок | `BotEngine` → `BossRunner`; UI-мост — `EngineRuntime` + фасады |
 | HTTP | OkHttp, `GameApi` (белый список `/api/...`) |
 | SignalR | `BattleHub` (OkHttp WebSocket) |
 | Telegram | `tdlib-android` → `TelegramAuth` → `GameAuth` |
@@ -24,8 +24,8 @@ madhouse.bot/
   MainActivity.kt
   BossViewModel.kt
   auth/       GameAuth, TelegramAuth, TelegramPromptBus
-  data/       BossStore, repository/, BotConfig, JsonConfig, JsonFiles, BossModels, SideSettings
-  engine/           BotEngine, EngineBridge, LogChannel
+  data/       BossStore, repository/ (config, boss DB, works/gear, setup), BotConfig, JsonConfig, JsonFiles, BossModels
+  engine/           BotEngine, EngineRuntime, EngineBridge, LogChannel
   engine/network/   GameApi (HTTP)
   engine/realtime/  BattleHub, BattleBoard (SignalR)
   engine/loop/      BossRunner

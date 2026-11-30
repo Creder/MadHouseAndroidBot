@@ -5,6 +5,7 @@ import madhouse.bot.auth.TelegramAuth
 import madhouse.bot.auth.readToken
 import madhouse.bot.auth.tokenFile
 import madhouse.bot.engine.loop.BossRunner
+import madhouse.bot.engine.EngineRuntime
 import madhouse.bot.engine.network.tokenFresh
 
 object BotEngine {
@@ -17,6 +18,7 @@ object BotEngine {
         val worker = BossRunner(app)
         runner = worker
         val work = Thread({
+            EngineRuntime.onEngineStarting()
             EngineBridge.postLog("Main", "Служба запущена, проверяю ключ…")
             try {
                 val token = resolveToken(app)
@@ -49,6 +51,7 @@ object BotEngine {
         thread?.join(8000)
         thread = null
         runner = null
+        EngineRuntime.onEngineStopped()
     }
 
     private fun signalStop() {

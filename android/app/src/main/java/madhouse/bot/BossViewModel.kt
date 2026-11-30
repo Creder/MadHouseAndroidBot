@@ -19,20 +19,14 @@ import kotlinx.coroutines.withContext
 import madhouse.bot.auth.hasGameAuthSetup
 import madhouse.bot.data.BattleSnapshot
 import madhouse.bot.data.BossRow
-import madhouse.bot.data.BossStashLink
 import madhouse.bot.data.BossStore
 import madhouse.bot.data.BossUiState
 import madhouse.bot.data.DiceSettings
-import madhouse.bot.data.FloorGroup
-import madhouse.bot.data.GearItem
 import madhouse.bot.data.GlobalSettings
 import madhouse.bot.data.PvpSettings
 import madhouse.bot.data.SetupSnapshot
-import madhouse.bot.data.StashSet
-import madhouse.bot.data.StatUpgradeProgress
 import madhouse.bot.data.StatUpgradeSettings
 import madhouse.bot.data.TelegramFields
-import madhouse.bot.data.WorkFloor
 import madhouse.bot.data.groupBosses
 import madhouse.bot.data.groupWorks
 import madhouse.bot.engine.BotEngine
@@ -62,43 +56,11 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     private val scanningGearFlow = MutableStateFlow(false)
     private val toastFlow = MutableStateFlow<String?>(null)
 
-    val floors: StateFlow<List<FloorGroup>> = uiState
-        .map { it.floors }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val works: StateFlow<List<WorkFloor>> = uiState
-        .map { it.works }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val stashSets: StateFlow<List<StashSet>> = uiState
-        .map { it.stashSets }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val stashLinks: StateFlow<List<BossStashLink>> = uiState
-        .map { it.stashLinks }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val mutagensEnabled: StateFlow<Boolean> = uiState
-        .map { it.mutagensEnabled }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-    val mutagenTargets: StateFlow<Map<String, Int>> = uiState
-        .map { it.mutagenTargets }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
-    val gear: StateFlow<List<GearItem>> = uiState
-        .map { it.gear }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val upgradeWeaponCurrency: StateFlow<String> = uiState
-        .map { it.upgradeWeaponCurrency }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "gold")
-    val upgradePetCurrency: StateFlow<String> = uiState
-        .map { it.upgradePetCurrency }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "gold")
     val scanningWorks: StateFlow<Boolean> = scanningWorksFlow
     val scanningStash: StateFlow<Boolean> = scanningStashFlow
     val scanningBosses: StateFlow<Boolean> = scanningBossesFlow
     val scanningGear: StateFlow<Boolean> = scanningGearFlow
-    val settings: StateFlow<GlobalSettings> = uiState
-        .map { it.settings }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GlobalSettings())
-    val message: StateFlow<String?> = uiState
-        .map { it.message }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val battle: StateFlow<BattleSnapshot> = EngineBridge.battle
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BattleSnapshot())
     val mainLog: StateFlow<List<String>> = EngineBridge.logs
@@ -138,21 +100,6 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val sessionDrops: StateFlow<List<String>> = EngineBridge.sessionDrops
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val diceSettings: StateFlow<DiceSettings> = uiState
-        .map { it.diceSettings }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DiceSettings())
-    val statUpgrades: StateFlow<StatUpgradeSettings> = uiState
-        .map { it.statUpgrades }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StatUpgradeSettings())
-    val statProgress: StateFlow<StatUpgradeProgress> = uiState
-        .map { it.statProgress }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StatUpgradeProgress())
-    val pvpSettings: StateFlow<PvpSettings> = uiState
-        .map { it.pvpSettings }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PvpSettings())
-    val setup: StateFlow<SetupSnapshot> = uiState
-        .map { it.setup }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SetupSnapshot())
     val player: StateFlow<PlayerCard> = PlayerBoard.card
     val engineRunning: StateFlow<Boolean> = EngineBridge.engineRunning
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)

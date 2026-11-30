@@ -35,6 +35,7 @@ import madhouse.bot.data.BossPick
 import madhouse.bot.data.Settings
 import madhouse.bot.engine.BotEngine
 import madhouse.bot.engine.EngineBridge
+import madhouse.bot.engine.EngineRuntime
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -51,7 +52,7 @@ class BossRunner(private val context: Context) {
         val hub = BattleHub(api, stopped)
         val medkits = Medkits()
         val damage = mutableMapOf<Int, Int>()
-        EngineBridge.clearSessionDrops()
+        EngineRuntime.onEngineStarting()
         EngineBridge.postRunning(true)
         logMain("Запуск движка…")
         var playerId = 0
