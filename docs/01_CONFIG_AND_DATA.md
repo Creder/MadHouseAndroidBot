@@ -48,7 +48,7 @@
 | `mutagens` | `enabled`, `targets` — ключи `I A X F S Z W` → count |
 | `dice` | `enabled`, `free`, `paid`, `paid_count` (лимит платных за «пачку»; −1 в JSON после каждой успешной платной игры), `priority_combos`; раз в сутки (старт / после 00:00) |
 | `character_stats` | `madness`, `aggression`, `rage` — `yes`/`no`; движок качает раз в сутки (старт бота / после 00:00), не между боями |
-| `pvp` | `enabled`, `buy_energy_pills`, `buy_medkits`, `max_refreshes` |
+| `pvp` | `enabled`, `buy_energy_pills` (до **7** refill/день, файл `pvp_energy_refills.json`), `buy_medkits`, `max_refreshes`; бои после босса |
 
 ## `boss_drops.json`
 
@@ -74,6 +74,7 @@
 | `telegram.json` | `api_id`, `api_hash`, `phone`, опционально `bot` |
 | `init_data.txt` | Одна строка initData |
 | `tdlib/` | Каталог сессии TDLib |
+| `pvp_energy_refills.json` | `date`, `pillRefillsUsed` — суточный лимит 7 покупок энергии за пилюли |
 
 Файла `friends.json` в приложении **нет**: друзья — через API в рантайме, без отдельной книги на диске.
 

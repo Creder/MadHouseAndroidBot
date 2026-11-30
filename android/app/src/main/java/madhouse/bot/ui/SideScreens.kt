@@ -103,7 +103,14 @@ fun ChannelJournal(title: String, lines: List<String>, startOpen: Boolean = fals
 }
 
 @Composable
-fun CharacterTab(card: PlayerCard) {
+fun CharacterTab(
+    card: PlayerCard,
+    mainLog: List<String>,
+    running: Boolean,
+    engineRunning: Boolean,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -112,6 +119,34 @@ fun CharacterTab(card: PlayerCard) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = onStart,
+                enabled = !running,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Старт")
+            }
+            OutlinedButton(
+                onClick = onStop,
+                enabled = running,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Стоп")
+            }
+        }
+        Text(
+            buildString {
+                append("Служба: ")
+                append(if (running) "вкл" else "выкл")
+                append(" · Движок: ")
+                append(if (engineRunning) "бьёт/ждёт" else "стоит")
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
         if (card.nickname.isNotBlank()) {
             Text(card.nickname, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
@@ -146,6 +181,11 @@ fun CharacterTab(card: PlayerCard) {
         if (!card.message.isNullOrBlank()) {
             Text(card.message, color = MaterialTheme.colorScheme.error)
         }
+        ChannelJournal(
+            title = "Общий журнал",
+            lines = mainLog,
+            startOpen = true,
+        )
     }
 }
 

@@ -89,21 +89,23 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
         .map { parseBattlePanel(it.second) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BattleSnapshot())
     val mainLog: StateFlow<List<String>> = EngineBridge.logs
-        .map { rows -> rows.filter { it.first == "Main" }.map { it.second }.takeLast(80) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val activityLog: StateFlow<List<String>> = EngineBridge.logs
         .map { rows ->
             rows
-                .filter { it.first == "Main" || it.first == "Battle" || it.first == "Friend" }
+                .filter { it.first == "Main" || it.first == "Friend" }
                 .map { (channel, text) ->
-                    val prefix = when (channel) {
-                        "Battle" -> "Бой"
-                        "Friend" -> "Друзья"
-                        else -> "Основной"
-                    }
-                    "$prefix: $text"
+                    if (channel == "Friend") "Друзья: $text" else text
                 }
-                .takeLast(30)
+                .takeLast(80)
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val bossLog: StateFlow<List<String>> = EngineBridge.logs
+        .map { rows ->
+            rows
+                .filter { it.first == "Battle" || it.first == "Drop" }
+                .map { (channel, text) ->
+                    if (channel == "Drop") "Награда: $text" else text
+                }
+                .takeLast(80)
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val workLog: StateFlow<List<String>> = EngineBridge.logs

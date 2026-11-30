@@ -95,7 +95,7 @@ fun BossScreen(viewModel: BossViewModel) {
     val running by viewModel.running.collectAsStateWithLifecycle()
     val battle by viewModel.battle.collectAsStateWithLifecycle()
     val mainLog by viewModel.mainLog.collectAsStateWithLifecycle()
-    val activityLog by viewModel.activityLog.collectAsStateWithLifecycle()
+    val bossLog by viewModel.bossLog.collectAsStateWithLifecycle()
     val player by viewModel.player.collectAsStateWithLifecycle()
     val workFloors by viewModel.works.collectAsStateWithLifecycle()
     val workLog by viewModel.workLog.collectAsStateWithLifecycle()
@@ -196,21 +196,11 @@ fun BossScreen(viewModel: BossViewModel) {
                 .padding(padding),
         ) { page ->
             when (page) {
-                0 -> CharacterTab(player)
-                1 -> BossList(
-                    viewModel = viewModel,
-                    floors = floors,
-                    settings = settings,
-                    message = message,
+                0 -> CharacterTab(
+                    card = player,
+                    mainLog = mainLog,
                     running = running,
                     engineRunning = engineRunning,
-                    scanningBosses = scanningBosses,
-                    toast = toast,
-                    activityLog = activityLog,
-                    mainLog = mainLog,
-                    floorExpanded = floorExpanded,
-                    onGlobals = { showGlobals = true },
-                    onBoss = { editedBoss = it },
                     onStart = {
                         if (Build.VERSION.SDK_INT >= 33 &&
                             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
@@ -220,6 +210,23 @@ fun BossScreen(viewModel: BossViewModel) {
                         }
                         viewModel.startBot()
                     },
+                    onStop = { viewModel.stopBot() },
+                )
+                1 -> BossList(
+                    viewModel = viewModel,
+                    floors = floors,
+                    settings = settings,
+                    message = message,
+                    running = running,
+                    engineRunning = engineRunning,
+                    queueCount = viewModel.queueCount,
+                    queueUniqueRemaining = viewModel.queueUniqueRemaining,
+                    scanningBosses = scanningBosses,
+                    toast = toast,
+                    bossLog = bossLog,
+                    floorExpanded = floorExpanded,
+                    onGlobals = { showGlobals = true },
+                    onBoss = { editedBoss = it },
                 )
                 2 -> WorksTab(
                     floors = workFloors,
@@ -321,40 +328,20 @@ private fun BossList(
     message: String?,
     running: Boolean,
     engineRunning: Boolean,
+    queueCount: Int,
+    queueUniqueRemaining: Int,
     scanningBosses: Boolean,
     toast: String?,
-    activityLog: List<String>,
-    mainLog: List<String>,
+    bossLog: List<String>,
     floorExpanded: androidx.compose.runtime.snapshots.SnapshotStateMap<Int, Boolean>,
     onGlobals: () -> Unit,
     onBoss: (BossRow) -> Unit,
-    onStart: () -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 12.dp),
     ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = onStart,
-                    enabled = !running,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("Старт")
-                }
-                OutlinedButton(
-                    onClick = { viewModel.stopBot() },
-                    enabled = running,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("Стоп")
-                }
-            }
-            Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -382,23 +369,21 @@ private fun BossList(
             }
             Text(
                 buildString {
-                    append("Служба: ")
-                    append(if (running) "вкл" else "выкл")
-                    append(" · Движок: ")
-                    append(if (engineRunning) "бьёт/ждёт" else "стоит")
-                    append(" · В очереди: ")
-                    append(viewModel.queueCount)
-                    if (viewModel.queueCount > 0) {
+                    append("В очереди: ")
+                    append(queueCount)
+                    if (queueCount > 0) {
                         append(" · уник. дроп осталось: ")
-                        append(viewModel.queueUniqueRemaining)
+                        append(queueUniqueRemaining)
                     }
                 },
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(vertical = 6.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(bottom = 4.dp),
             )
             ChannelJournal(
-                title = "Журнал",
-                lines = activityLog.ifEmpty { mainLog },
+                title = "Бои и награды",
+                lines = bossLog,
                 startOpen = true,
             )
             if (!message.isNullOrBlank()) {
