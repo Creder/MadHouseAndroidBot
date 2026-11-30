@@ -19,9 +19,9 @@
 | UI / вкладки | `ui/BossScreen.kt`, `ui/SideScreens.kt` |
 | Состояние | `BossViewModel.kt` |
 | JSON / импорт | `data/BossStore.kt`, `data/BossModels.kt` |
-| Цикл боссов | `engine/game/BossRunner.kt`, `BotEngine.kt` |
-| HTTP / WS | `engine/game/GameApi.kt`, `BattleHub.kt` |
-| Стороны | `engine/game/Sides.kt`, `Friends.kt`, `DiceGame.kt`, … |
+| Цикл боссов | `engine/loop/BossRunner.kt`, `BotEngine.kt` |
+| HTTP / WS | `engine/network/GameApi.kt`, `engine/realtime/BattleHub.kt` |
+| Стороны | `engine/domain/Sides.kt`, `Friends.kt`, `DiceGame.kt`, … |
 | Фон | `service/BotService.kt` |
 | Telegram | `auth/TelegramAuth.kt`, `auth/GameAuth.kt` |
 

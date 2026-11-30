@@ -1,9 +1,9 @@
 package madhouse.bot.auth
 
 import android.net.Uri
-import madhouse.bot.engine.game.BROWSER_UA
-import madhouse.bot.engine.game.GAME_BASE
-import madhouse.bot.engine.game.tokenFresh
+import madhouse.bot.engine.network.BROWSER_UA
+import madhouse.bot.engine.network.GAME_BASE
+import madhouse.bot.engine.network.tokenFresh
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request

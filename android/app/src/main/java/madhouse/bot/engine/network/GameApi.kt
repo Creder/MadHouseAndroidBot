@@ -1,4 +1,4 @@
-package madhouse.bot.engine.game
+package madhouse.bot.engine.network
 
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient

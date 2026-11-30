@@ -19,7 +19,7 @@
 ```
 android/app/src/main/java/madhouse/bot/
   MainActivity.kt, BossViewModel.kt
-  auth/, data/, engine/, engine/game/, service/, ui/
+  auth/, data/, engine/ (network, realtime, loop, domain), service/, ui/
 ```
 
 ## Данные на устройстве

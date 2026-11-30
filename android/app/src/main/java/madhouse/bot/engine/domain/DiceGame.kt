@@ -1,4 +1,12 @@
-package madhouse.bot.engine.game
+package madhouse.bot.engine.domain
+
+import madhouse.bot.engine.network.op
+import madhouse.bot.engine.network.obj
+
+import madhouse.bot.engine.network.ApiError
+import madhouse.bot.engine.network.Stopped
+
+import madhouse.bot.engine.network.GameApi
 
 import madhouse.bot.data.DiceSettings
 import madhouse.bot.data.JsonFiles

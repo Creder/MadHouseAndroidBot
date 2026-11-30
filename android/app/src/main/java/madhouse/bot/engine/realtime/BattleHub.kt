@@ -1,4 +1,15 @@
-package madhouse.bot.engine.game
+package madhouse.bot.engine.realtime
+
+import madhouse.bot.engine.network.Stopped
+import madhouse.bot.engine.network.BROWSER_UA
+import madhouse.bot.engine.network.GAME_BASE
+import madhouse.bot.engine.network.n
+import madhouse.bot.engine.network.obj
+import madhouse.bot.engine.domain.logBattle
+import madhouse.bot.engine.domain.sleepMs
+import madhouse.bot.engine.domain.PlayerBoard
+
+import madhouse.bot.engine.network.GameApi
 
 import madhouse.bot.data.BattleParticipant
 import madhouse.bot.data.BattleSnapshot

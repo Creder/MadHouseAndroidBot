@@ -1,4 +1,12 @@
-package madhouse.bot.engine.game
+package madhouse.bot.engine.domain
+
+import madhouse.bot.engine.network.n
+import madhouse.bot.engine.network.obj
+
+import madhouse.bot.engine.network.ApiError
+
+import madhouse.bot.engine.network.GameApi
+import madhouse.bot.engine.network.op
 
 import android.content.Context
 import madhouse.bot.data.JsonFiles

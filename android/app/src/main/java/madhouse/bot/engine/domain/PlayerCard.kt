@@ -1,4 +1,4 @@
-package madhouse.bot.engine.game
+package madhouse.bot.engine.domain
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

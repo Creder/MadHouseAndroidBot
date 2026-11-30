@@ -53,8 +53,8 @@
 
 ## Фаза 3 — По необходимости
 
-- `EngineRuntime` вместо глобальных `object` (опционально).
-- Подпакеты `engine/network`, `realtime`, `loop`, `domain`.
+- `EngineRuntime` вместо глобальных `object` (опционально, если понадобится).
+- ~~Подпакеты `engine/network`, `realtime`, `loop`, `domain`.~~ **сделано** — вместо плоского `engine/game/`.
 - ~~Enum `LogChannel` в `EngineBridge`.~~ **сделано** — типизированные каналы журнала.
 
 ## Фаза 4 — Опционально

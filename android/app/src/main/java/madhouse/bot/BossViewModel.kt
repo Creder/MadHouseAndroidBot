@@ -38,15 +38,15 @@ import madhouse.bot.data.groupWorks
 import madhouse.bot.engine.BotEngine
 import madhouse.bot.engine.EngineBridge
 import madhouse.bot.engine.LogChannel
-import madhouse.bot.engine.game.GameApi
-import madhouse.bot.engine.game.PlayerBoard
-import madhouse.bot.engine.game.PlayerCard
-import madhouse.bot.engine.game.parseStatProgressFromMe
-import madhouse.bot.engine.game.readPlayer
-import madhouse.bot.engine.game.refreshStash
-import madhouse.bot.engine.game.scanBosses
-import madhouse.bot.engine.game.scanGear
-import madhouse.bot.engine.game.scanWorks
+import madhouse.bot.engine.domain.PlayerBoard
+import madhouse.bot.engine.domain.PlayerCard
+import madhouse.bot.engine.domain.parseStatProgressFromMe
+import madhouse.bot.engine.domain.readPlayer
+import madhouse.bot.engine.domain.refreshStash
+import madhouse.bot.engine.domain.scanBosses
+import madhouse.bot.engine.domain.scanGear
+import madhouse.bot.engine.domain.scanWorks
+import madhouse.bot.engine.network.GameApi
 import madhouse.bot.service.BotService
 import madhouse.bot.ui.BossCatalogScanner
 

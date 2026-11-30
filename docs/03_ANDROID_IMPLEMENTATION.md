@@ -25,10 +25,13 @@ madhouse.bot/
   BossViewModel.kt
   auth/       GameAuth, TelegramAuth, TelegramPromptBus
   data/       BossStore, repository/, BotConfig, JsonConfig, JsonFiles, BossModels, SideSettings
-  engine/     BotEngine, EngineBridge
-  engine/game/  GameApi, BossRunner, BattleHub, Combat, Sides, Drops, …
-  service/    BotService
-  ui/         BossScreen, SideScreens, tabs/, boss/, settings/, components/
+  engine/           BotEngine, EngineBridge, LogChannel
+  engine/network/   GameApi (HTTP)
+  engine/realtime/  BattleHub, BattleBoard (SignalR)
+  engine/loop/      BossRunner
+  engine/domain/    Combat, Sides, Drops, сканы, dice/pvp/stats, …
+  service/          BotService
+  ui/               BossScreen, tabs/, boss/, settings/, components/
 ```
 
 Контракты UI ↔ worker: [02_ENGINE_UI_CONTRACTS.md](02_ENGINE_UI_CONTRACTS.md).

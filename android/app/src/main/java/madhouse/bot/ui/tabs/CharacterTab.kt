@@ -18,7 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import madhouse.bot.engine.game.PlayerCard
+import madhouse.bot.engine.domain.PlayerCard
 import madhouse.bot.ui.components.ChannelJournal
 import madhouse.bot.ui.fmtCount
 

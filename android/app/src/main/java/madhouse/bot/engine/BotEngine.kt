@@ -4,8 +4,8 @@ import android.content.Context
 import madhouse.bot.auth.TelegramAuth
 import madhouse.bot.auth.readToken
 import madhouse.bot.auth.tokenFile
-import madhouse.bot.engine.game.BossRunner
-import madhouse.bot.engine.game.tokenFresh
+import madhouse.bot.engine.loop.BossRunner
+import madhouse.bot.engine.network.tokenFresh
 
 object BotEngine {
     @Volatile private var runner: BossRunner? = null
