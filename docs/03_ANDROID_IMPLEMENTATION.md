@@ -16,8 +16,6 @@
 | Фон | `BotService`, `START_STICKY`, уведомление «бот работает» |
 | minSdk / compileSdk | 31 / 36 (`app/build.gradle.kts`) |
 
-Python и Chaquopy **не** используются. Каталог `android/pip-deps/` — устаревший след эксперимента.
-
 ---
 
 ## Gradle
