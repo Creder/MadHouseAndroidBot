@@ -1,57 +1,52 @@
-# MadHouseAndroidBot
+# MadHouseAndroidBot — сборка и настройка
+
+## Требования
+
+- [Android Studio](https://developer.android.com/studio)
+- Android SDK **36** (compileSdk)
+- JDK **21** (путь в `gradle.properties` → `org.gradle.java.home`, при необходимости поправь)
 
 ## Сборка
 
-1. Установи [Android Studio](https://developer.android.com/studio) и SDK **36** (Android 16).
-2. Создай `android/local.properties`:
+Создай `local.properties` в каталоге `android/`:
 
 ```properties
 sdk.dir=C\:\\Users\\YOU\\AppData\\Local\\Android\\Sdk
 ```
-
-3. Сборка:
 
 ```text
 cd android
 .\gradlew.bat assembleDebug
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`.
+Готовый APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
-`org.gradle.java.home` в `gradle.properties` указывает на JDK 21. При необходимости поправь путь.
+### Gradle 403
 
-## Ошибка 403 при синхронизации Gradle
+Если синхронизация падает на `dl.google.com` или `plugins.gradle.org`, в `settings.gradle.kts` зеркала Aliyun стоят **перед** официальными репозиториями — обычно этого достаточно.
 
-Часто это блокировка `dl.google.com` или `plugins.gradle.org`. В `settings.gradle.kts` уже стоят зеркала Aliyun **перед** официальными репозиториями.
+## Первый запуск на телефоне
 
-## Фон и выключенный экран
+1. Установи APK (разреши установку из неизвестных источников, если система спросит).
+2. Открой приложение → **Настройки**.
+3. Настрой вход в игру (см. ниже).
+4. Импортируй конфиг **`boss_clicker.json`** (очередь боссов и глобальные флаги). Без него бот не знает, кого бить.
+5. Импортируй **`boss_drops.json`** или выполни скан боссов в UI, если база пустая.
+6. На вкладке боссов проверь очередь, затем **Старт**.
 
-- Кнопка **Старт** поднимает `BotService` (foreground + `PARTIAL_WAKE_LOCK`).
-- Разреши уведомления и «без ограничений» по батарее (диалог при старте).
+При **Старт** поднимается foreground-сервис: уведомление «бот работает», цикл идёт в фоне. Для работы при выключенном экране разреши уведомления и режим батареи «без ограничений» (подсказка при старте).
 
-## Движок боя
+## Вход в игру (JWT)
 
-Цикл боссов, HTTP и SignalR — **Kotlin** (`BossRunner`). Python/Chaquopy **не используются**.
+Ключ игры живёт ~ сутки. Способы:
 
-Перед **Старт** через **Настройки** импортируй:
+| Способ | Когда удобно |
+|--------|----------------|
+| **Telegram** | Основной: `api_id`, `api_hash`, номер в настройках → TDLib, код в диалоге на экране → автоматический обмен на JWT |
+| **Ключ** | Импорт файла `token.txt` с одной строкой JWT (если ключ уже есть) |
+| **initData** | Импорт `init_data.txt` — одна строка подписанного initData из mini-app (редкий ручной вариант) |
 
-1. `boss_clicker.json`
-2. `boss_drops.json`
-3. При необходимости **Ключ** (`token.txt`)
-
-### Ключ игры (JWT)
-
-Игра выдаёт ключ примерно на сутки. Варианты:
-
-| Способ | Что нужно |
-|--------|-----------|
-| Импорт | `token.txt` (кнопка «Ключ») — пока JWT свежий |
-| Автовход | `telegram.json` в `files` (`api_id`, `api_hash`, `phone`) — TDLib, один раз код в диалоге на экране |
-| Вручную | `init_data.txt` (одна строка initData) — редкий обходной путь |
-
-**Старый `telegram.session` (Telethon с ПК) на телефоне больше не читается.** Сессия Telegram хранится в `files/tdlib/`.
-
-Пример `telegram.json`:
+Пример настроек Telegram (сохраняется в `telegram.json` внутри приложения):
 
 ```json
 {
@@ -62,8 +57,33 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 }
 ```
 
-`api_id` / `api_hash` — с [my.telegram.org](https://my.telegram.org), это не пароль от аккаунта.
+`api_id` и `api_hash` берутся на [my.telegram.org](https://my.telegram.org); это не пароль от аккаунта Telegram.
 
-## Данные на телефоне
+Сессия TDLib хранится в каталоге `tdlib/` во внутреннем хранилище приложения. При смене телефона или переустановке APK вход через Telegram нужно пройти снова.
 
-Внутреннее хранилище: Device Explorer → `data/data/madhouse.bot/files/` (то же, что `/data/user/0/.../files` в логах).
+При **401** движок пробует обновить ключ через настроенный Telegram или уже сохранённый токен.
+
+## Что делает движок
+
+Всё на **Kotlin**: HTTP к `https://cargohustle.online`, хаб игры по SignalR (`BossRunner`, `BattleHub`), фоновый поток в `BotService`. UI — Jetpack Compose.
+
+Вкладки: персонаж, боссы, работы, снаряжение, тайник, муты, кости, PvP, дроп за сессию. Логи и текущий бой — на главном экране.
+
+## Файлы данных
+
+Всё в приватном каталоге приложения (`filesDir`). В Android Studio: Device Explorer → `data/data/madhouse.bot/files/`.
+
+| Файл | Назначение |
+|------|------------|
+| `boss_clicker.json` | Главный конфиг бота |
+| `boss_drops.json` | База боссов, счётчики убийств, дропы |
+| `works.json`, `gear.json` | Работы и экипировка |
+| `stash.json` | Тайник |
+| `stat_progress.json` | Лимиты прокачки статов |
+| `token.txt`, `telegram.json`, `init_data.txt` | Вход (не пересылать и не публиковать) |
+
+Импорт/экспорт JSON — через **Настройки** и выбор файла на устройстве. Резервная копия: скопируй нужные `.json` из Device Explorer или через любой файловый менеджер с доступом к данным приложения (root не обязателен, если приложение даёт экспорт через UI).
+
+## Остановка
+
+Кнопка **Стоп** в приложении или действие в уведомлении сервиса. После жёсткого выгрузки процесса OEM может убить фон — добавь приложение в исключения энергосбережения, если цикл обрывается.

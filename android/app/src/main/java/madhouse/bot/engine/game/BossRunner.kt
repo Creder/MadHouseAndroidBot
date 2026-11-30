@@ -10,6 +10,7 @@ import madhouse.bot.engine.EngineBridge
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.LocalDate
 
 class BossRunner(private val context: Context) {
     @Volatile var stop = false
@@ -32,6 +33,10 @@ class BossRunner(private val context: Context) {
         var announced: Int? = null
         var waitFrom = 0L
         var priority = false
+        var statRunDay: LocalDate? = null
+        var diceRunDay: LocalDate? = null
+        var pvpEnergyRefillDay: LocalDate? = null
+        val progressFile = File(files, "stat_progress.json")
         try {
             while (!stop) {
                 try {
@@ -44,6 +49,32 @@ class BossRunner(private val context: Context) {
                     booted = true
                 }
                 val settings = readSettings()
+                ensureDailyCharacterStats(
+                    api,
+                    settings.statUpgrades,
+                    progressFile,
+                    stopped,
+                    dayTracker = { statRunDay },
+                    onDayTracked = { statRunDay = it },
+                )
+                ensureDailyDice(
+                    api,
+                    settings.dice,
+                    File(files, "boss_clicker.json"),
+                    settings.delayMin,
+                    settings.delayMax,
+                    stopped,
+                    dayTracker = { diceRunDay },
+                    onDayTracked = { diceRunDay = it },
+                )
+                ensureDailyPvpEnergyRefill(
+                    api,
+                    settings.pvp,
+                    File(files, "pvp_energy_refills.json"),
+                    stopped,
+                    dayTracker = { pvpEnergyRefillDay },
+                    onDayTracked = { pvpEnergyRefillDay = it },
+                )
                 val order = enabled(db, settings)
                 if (order.isEmpty()) {
                     logMain("Никого в очереди. В карточке босса включи «В очереди» и Сохранить.")
@@ -62,12 +93,7 @@ class BossRunner(private val context: Context) {
                             stopped,
                         )
                     }
-                    if (settings.statUpgrades.madness || settings.statUpgrades.aggression || settings.statUpgrades.rage) {
-                        runCharacterStats(api, settings.statUpgrades, File(files, "stat_progress.json"), stopped)
-                    }
                     if (settings.mutagens) runMutagens(api, settings.mutagenTargets, stopped)
-                    if (settings.dice.enabled) runDice(api, settings.dice, stopped)
-                    if (settings.pvp.enabled) runPvp(api, settings.pvp, stopped)
                     val priorityHit = takePriority(api, db, settings)
                     if (priorityHit != null) {
                         current = priorityHit
@@ -198,6 +224,9 @@ class BossRunner(private val context: Context) {
                         api, settingsNow.workIds, settingsNow.delayMin, settingsNow.delayMax,
                         File(files, "works.json"), stopped,
                     )
+                }
+                if (settingsNow.pvp.enabled) {
+                    runPvpAfterBoss(api, settingsNow.pvp, File(files, "pvp_energy_refills.json"), stopped)
                 }
                 current = null
                 announced = null

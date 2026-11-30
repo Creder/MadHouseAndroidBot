@@ -1,0 +1,81 @@
+# План рефакторинга (Android)
+
+Цель: упростить сопровождение **без** смены игрового поведения. Не целимся в multi-module Clean Architecture — личный sideload APK.
+
+Критерий готовности каждой фазы: [04_QA_CHECKLIST.md](04_QA_CHECKLIST.md) на устройстве.
+
+## Диагностика (текущее состояние)
+
+| Симптом | Где | Зачем чинить |
+|---------|-----|--------------|
+| Файлы 850–1050 строк | `BossStore`, `BossScreen`, `SideScreens` | Регрессии при правках |
+| Двойной парсинг конфига | `BossStore` vs `BossRunner.readSettings()` | Риск рассинхрона UI и движка |
+| Бой: текст → парсинг | `BattleBoard` → `parseBattlePanel` | Хрупкая связка |
+| Дублирование state | `BossStore` + много `MutableStateFlow` в `BossViewModel` | Boilerplate |
+| Синглтоны | `BotEngine`, `EngineBridge`, `PlayerBoard`, `BattleBoard` | Сложно тестировать |
+| Разная запись JSON | `BossStore.writeText` vs `.tmp` в `Drops`/`Sides` | Разное поведение при сбое |
+
+Структура пакетов `auth` / `data` / `engine` / `ui` **уже разумная**; задача — убрать дубли и нарезать «богов».
+
+## Фаза 0 — Правила
+
+- Один логический срез = один коммит (если коммитим).
+- Без новых фич в ветке рефакторинга.
+- Движок: сеть и SignalR только на worker-потоке ([02_ENGINE_UI_CONTRACTS.md](02_ENGINE_UI_CONTRACTS.md)).
+
+## Фаза 1 — Высокий ROI (сначала)
+
+### 1.1 Единый конфиг
+
+- `BotConfig` + `JsonConfig.kt` — один парсер/писатель `boss_clicker.json`.
+- `BossRunner` читает `BotConfig.load(filesDir)`, не свой `readSettings()`.
+- `BossStore` использует те же функции для UI-полей.
+
+### 1.2 Бой без round-trip строки
+
+- `BattleBoard` публикует `BattleSnapshot` (или `StateFlow`).
+- Упростить/убрать `parseBattlePanel` для UI.
+
+### 1.3 Atomic JSON
+
+- `JsonFiles.writeAtomic` — общий паттерн из `Drops.kt`.
+- Перевести важные записи (`boss_drops.json`, config).
+
+## Фаза 2 — Нарезка файлов
+
+- **BossStore** → `ConfigRepository`, `BossDatabaseRepository`, `WorksGearRepository`, тонкий `BossStore`.
+- **UI** → `ui/tabs/*`, `ui/SettingsSheet.kt`, короткий `BossScreen`.
+- **BossViewModel** → один `BossUiState` или Flow из store; сканы в use-case.
+
+## Фаза 3 — По необходимости
+
+- `EngineRuntime` вместо глобальных `object` (опционально).
+- Подпакеты `engine/network`, `realtime`, `loop`, `domain`.
+- Enum `LogChannel` в `EngineBridge`.
+
+## Фаза 4 — Опционально
+
+- Gradle `:engine` (JVM) + unit-тесты парсеров.
+- Не обязателен для личного APK.
+
+## Порядок работ
+
+1. Фаза 1.1 (единый конфиг)
+2. Фаза 1.2 (battle snapshot)
+3. Фаза 2.2 (UI по файлам)
+4. Фаза 2.1 (репозитории)
+5. Фаза 3 при росте проекта
+
+## Не трогать в начале
+
+- `BattleHub` (протокол SignalR)
+- `TelegramAuth` / TDLib
+- Дробление на много ViewModel без нужды
+
+## Оценка
+
+| Фаза | Объём |
+|------|--------|
+| 1 | 2–4 вечера |
+| 2 | 3–5 вечеров |
+| 3 | по запросу |

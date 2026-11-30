@@ -3,41 +3,124 @@ package madhouse.bot.engine.game
 import madhouse.bot.data.DiceSettings
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.time.LocalDate
 
-fun runDice(api: GameApi, settings: DiceSettings, stopped: () -> Boolean) {
+/** Игра в кости — раз в календарные сутки: старт движка и после полуночи (локальное время). */
+fun ensureDailyDice(
+    api: GameApi,
+    settings: DiceSettings,
+    configFile: File,
+    delayMin: Long,
+    delayMax: Long,
+    stopped: () -> Boolean,
+    dayTracker: () -> LocalDate?,
+    onDayTracked: (LocalDate) -> Unit,
+) {
+    if (!settings.enabled) return
+    if (!settings.freePlay && !settings.paidPlay) return
+    val today = LocalDate.now()
+    if (dayTracker() == today) return
+    runDice(api, settings, configFile, delayMin, delayMax, stopped)
+    onDayTracked(today)
+}
+
+fun runDice(
+    api: GameApi,
+    settings: DiceSettings,
+    configFile: File,
+    delayMin: Long,
+    delayMax: Long,
+    stopped: () -> Boolean,
+) {
     if (!settings.enabled) return
     if (!settings.freePlay && !settings.paidPlay) return
     logDice("Кости: проверяю доступные игры")
     var hub = fetchDice(api)
     val priorities = settings.priorityCombos
     val knownCombos = rewardCombos(hub)
+    resumeActiveDice(api, hub, priorities, knownCombos, delayMin, delayMax, stopped)?.let { hub = it }
     if (settings.freePlay) {
         while (freeAvailable(hub)) {
             if (stopped()) throw Stopped()
-            hub = playDiceRound(api, priorities, knownCombos, stopped) ?: break
+            val round = playDiceRound(api, priorities, knownCombos, delayMin, delayMax, stopped) ?: break
+            hub = round.hub ?: break
+            if (!round.collected) break
+            diceThrottle(delayMin, delayMax, stopped)
         }
     }
-    if (settings.paidPlay && settings.paidCount > 0) {
-        var left = settings.paidCount
-        while (left > 0) {
+    if (settings.paidPlay) {
+        while (readDicePaidCount(configFile) > 0) {
             if (stopped()) throw Stopped()
             hub = fetchDice(api)
-            val free = freeAvailable(hub)
-            if (!settings.freePlay && free) {
-                playDiceRound(api, priorities, knownCombos, stopped)
-                continue
+            resumeActiveDice(api, hub, priorities, knownCombos, delayMin, delayMax, stopped)?.let { hub = it }
+            if (freeAvailable(hub)) {
+                logDice("Кости: есть бесплатная игра — платные по счётчику не тратим")
+                break
             }
-            val cost = hub.optJSONObject("nextStartCost")
-            val currency = cost?.optString("currency")
-            val amount = cost?.optInt("amount", 0) ?: 0
-            if (currency != "dollar" || amount <= 0) {
+            if (!paidStartAvailable(hub)) {
                 logDice("Кости: платный старт недоступен")
                 break
             }
-            if (playDiceRound(api, priorities, knownCombos, stopped) == null) break
-            left -= 1
+            val round = playDiceRound(api, priorities, knownCombos, delayMin, delayMax, stopped) ?: break
+            hub = round.hub ?: break
+            if (!round.collected) break
+            val left = decrementDicePaidCount(configFile)
+            logDice("Кости: платная игра сыграна, в настройках осталось $left")
+            diceThrottle(delayMin, delayMax, stopped)
         }
     }
+}
+
+/** Пауза между шагами; если в конфиге extra_delay_ms нулевой — дефолт ~1.2–2 с. */
+private fun diceThrottle(delayMin: Long, delayMax: Long, stopped: () -> Boolean) {
+    val (min, max) = diceDelayBounds(delayMin, delayMax)
+    extraDelay(min, max, stopped)
+}
+
+private fun diceDelayBounds(delayMin: Long, delayMax: Long): Pair<Long, Long> {
+    if (delayMax > 0) {
+        val min = delayMin.coerceAtLeast(0)
+        val max = delayMax.coerceAtLeast(min)
+        return min to max
+    }
+    return 1_200L to 2_000L
+}
+
+private fun waitDiceRateLimit(error: ApiError, stopped: () -> Boolean) {
+    val wait = ((error.payload as? JSONObject)?.optDouble("retryAfterSeconds", 5.0) ?: 5.0) * 1000
+    logDice("Кости: слишком много запросов, жду ${wait.toLong() / 1000} с")
+    sleepMs(wait.toLong().coerceAtLeast(2_000), stopped)
+}
+
+private fun readDicePaidCount(configFile: File): Int {
+    if (!configFile.isFile) return 0
+    return try {
+        val dice = JSONObject(configFile.readText(Charsets.UTF_8)).optJSONObject("dice")
+        dice?.optInt("paid_count", 0)?.coerceAtLeast(0) ?: 0
+    } catch (_: Exception) {
+        0
+    }
+}
+
+private fun decrementDicePaidCount(configFile: File): Int {
+    val root = try {
+        if (configFile.isFile) JSONObject(configFile.readText(Charsets.UTF_8)) else JSONObject()
+    } catch (_: Exception) {
+        JSONObject()
+    }
+    val dice = root.optJSONObject("dice") ?: JSONObject()
+    val next = (dice.optInt("paid_count", 0) - 1).coerceAtLeast(0)
+    dice.put("paid_count", next)
+    root.put("dice", dice)
+    configFile.parentFile?.mkdirs()
+    configFile.writeText(root.toString(2) + "\n", Charsets.UTF_8)
+    return next
+}
+
+private fun paidStartAvailable(hub: JSONObject): Boolean {
+    val cost = hub.optJSONObject("nextStartCost") ?: return false
+    return cost.optString("currency") == "dollar" && (cost.optInt("amount", 0) > 0)
 }
 
 private fun fetchDice(api: GameApi): JSONObject =
@@ -56,31 +139,126 @@ private fun rewardCombos(hub: JSONObject): Set<String> {
     return out
 }
 
+private fun activeGame(hub: JSONObject): JSONObject? {
+    for (key in listOf("activeGame", "active_game", "currentGame", "game")) {
+        val node = hub.optJSONObject(key) ?: continue
+        if (looksLikeDiceGame(node)) return node
+    }
+    return null
+}
+
+private fun looksLikeDiceGame(node: JSONObject): Boolean {
+    if (node.optString("gameId").isNotBlank()) return true
+    val status = node.optString("status").lowercase()
+    if (status == "active" || status == "inprogress" || status == "in_progress") return true
+    return (node.optJSONArray("dice")?.length() ?: 0) > 0
+}
+
+private fun gameFromPayload(payload: Any?): JSONObject? {
+    val root = payload as? JSONObject ?: return null
+    for (key in listOf("game", "activeGame", "active_game", "currentGame")) {
+        val node = root.optJSONObject(key) ?: continue
+        if (looksLikeDiceGame(node)) return node
+    }
+    return null
+}
+
+private fun isActiveGameError(payload: Any?): Boolean {
+    val root = payload as? JSONObject ?: return false
+    val error = root.optString("error").lowercase()
+    return error.contains("active game") || error.contains("active_game")
+}
+
+private data class DiceRoundResult(val hub: JSONObject?, val collected: Boolean)
+
+/** Завершить игру с GET /api/dice-game (без нового start). */
+private fun resumeActiveDice(
+    api: GameApi,
+    hub: JSONObject,
+    priorities: Set<String>,
+    knownCombos: Set<String>,
+    delayMin: Long,
+    delayMax: Long,
+    stopped: () -> Boolean,
+): JSONObject? {
+    val active = activeGame(hub) ?: return null
+    logDice("Кости: есть незавершённая игра, добираю награду")
+    return finishDiceGame(api, active, priorities, knownCombos, delayMin, delayMax, stopped).hub
+}
+
 private fun playDiceRound(
     api: GameApi,
     priorities: Set<String>,
     knownCombos: Set<String>,
+    delayMin: Long,
+    delayMax: Long,
     stopped: () -> Boolean,
-): JSONObject? {
+): DiceRoundResult? {
+    var hub = fetchDice(api)
+    activeGame(hub)?.let { active ->
+        logDice("Кости: активная игра на сервере")
+        return finishDiceGame(api, active, priorities, knownCombos, delayMin, delayMax, stopped)
+    }
+    diceThrottle(delayMin, delayMax, stopped)
     val started = try {
         api.obj("POST", "/api/dice-game/start", JSONObject().put("operationId", op("dice-start")))
     } catch (error: ApiError) {
+        if (error.status == 429) {
+            waitDiceRateLimit(error, stopped)
+            return playDiceRound(api, priorities, knownCombos, delayMin, delayMax, stopped)
+        }
+        if (error.status == 409 || isActiveGameError(error.payload)) {
+            hub = fetchDice(api)
+            val active = activeGame(hub) ?: gameFromPayload(error.payload)
+            if (active != null) {
+                logDice("Кости: 409 — продолжаю активную игру")
+                return finishDiceGame(api, active, priorities, knownCombos, delayMin, delayMax, stopped)
+            }
+        }
         logDice("Кости: не начал — $error")
         return null
     }
+    if (started.optString("error") == "rate_limit_exceeded") {
+        val wait = started.optDouble("retryAfterSeconds", 5.0) * 1000
+        sleepMs(wait.toLong().coerceAtLeast(2_000), stopped)
+        return playDiceRound(api, priorities, knownCombos, delayMin, delayMax, stopped)
+    }
     if (started.opt("success") == false) {
+        if (isActiveGameError(started)) {
+            hub = fetchDice(api)
+            activeGame(hub)?.let { active ->
+                return finishDiceGame(api, active, priorities, knownCombos, delayMin, delayMax, stopped)
+            }
+        }
         logDice("Кости: ${started.optString("error")}")
         return null
     }
-    var game = started.optJSONObject("game") ?: return fetchDice(api)
-    val gameId = game.optString("gameId")
-    if (gameId.isBlank()) return fetchDice(api)
-    var dice = diceValues(game)
+    val game = started.optJSONObject("game") ?: return DiceRoundResult(fetchDice(api), false)
+    return finishDiceGame(api, game, priorities, knownCombos, delayMin, delayMax, stopped)
+}
+
+private fun finishDiceGame(
+    api: GameApi,
+    game: JSONObject,
+    priorities: Set<String>,
+    knownCombos: Set<String>,
+    delayMin: Long,
+    delayMax: Long,
+    stopped: () -> Boolean,
+): DiceRoundResult {
+    var state = game
+    val gameId = state.optString("gameId")
+    if (gameId.isBlank()) {
+        logDice("Кости: нет gameId у активной игры")
+        return DiceRoundResult(fetchDice(api), false)
+    }
+    var dice = diceValues(state)
     logDice("Кости: выпало ${dice.joinToString("-")}")
     val interested = priorities.intersect(knownCombos)
-    while ((game.optInt("rerollsRemaining", 0) > 0) && interested.isNotEmpty()) {
+    while ((state.optInt("rerollsRemaining", 0) > 0) && interested.isNotEmpty()) {
         if (matchesPriority(dice, interested)) break
         val position = pickReroll(dice, interested) ?: break
+        diceThrottle(delayMin, delayMax, stopped)
         val rerolled = try {
             api.obj(
                 "POST",
@@ -88,15 +266,20 @@ private fun playDiceRound(
                 JSONObject().put("position", position).put("operationId", op("dice-reroll")),
             )
         } catch (error: ApiError) {
+            if (error.status == 429) {
+                waitDiceRateLimit(error, stopped)
+                continue
+            }
             logDice("Кости: переброс — $error")
             break
         }
         if (rerolled.opt("success") == false) break
-        game = rerolled.optJSONObject("game") ?: game
-        dice = diceValues(game)
+        state = rerolled.optJSONObject("game") ?: state
+        dice = diceValues(state)
         logDice("Кости: переброс #$position → ${dice.joinToString("-")}")
         if (stopped()) throw Stopped()
     }
+    diceThrottle(delayMin, delayMax, stopped)
     val collected = try {
         api.obj(
             "POST",
@@ -104,20 +287,31 @@ private fun playDiceRound(
             JSONObject().put("operationId", op("dice-collect")),
         )
     } catch (error: ApiError) {
+        if (error.status == 429) {
+            waitDiceRateLimit(error, stopped)
+            return finishDiceGame(api, state, priorities, knownCombos, delayMin, delayMax, stopped)
+        }
         logDice("Кости: не забрал — $error")
-        return fetchDice(api)
+        return DiceRoundResult(fetchDice(api), false)
+    }
+    if (collected.opt("success") == false) {
+        logDice("Кости: collect — ${collected.optString("error")}")
+        return DiceRoundResult(fetchDice(api), false)
     }
     val reward = collected.optJSONObject("game")?.optJSONObject("reward")
-    val combo = reward?.optString("combination")
-    val bucks = reward?.optInt("dollar", 0) ?: 0
+        ?: collected.optJSONObject("reward")
+    val combo = reward?.jsonString("combination")
+    val bucks = reward?.optInt("dollar", 0)?.takeIf { it > 0 }
+        ?: reward?.optInt("dollars", 0)?.takeIf { it > 0 }
+        ?: 0
     val detail = when {
-        !combo.isNullOrBlank() -> "комбинация $combo"
+        combo != null -> "комбинация $combo"
         bucks > 0 -> "баксы +$bucks"
         else -> "без комбинации"
     }
     logDice("Кости: итог — $detail")
-    sleepMs(500, stopped)
-    return fetchDice(api)
+    diceThrottle(delayMin, delayMax, stopped)
+    return DiceRoundResult(fetchDice(api), true)
 }
 
 private fun diceValues(game: JSONObject): IntArray {
@@ -138,6 +332,12 @@ private fun comboKeys(dice: IntArray): Set<String> {
 
 private fun matchesPriority(dice: IntArray, priorities: Set<String>): Boolean =
     comboKeys(dice).any { it in priorities }
+
+/** null / JSON null / пустая строка → null (не логировать «null» как комбо). */
+private fun JSONObject.jsonString(key: String): String? {
+    if (!has(key) || isNull(key)) return null
+    return optString(key).trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+}
 
 private fun pickReroll(dice: IntArray, priorities: Set<String>): Int? {
     for (position in 1..dice.size) {

@@ -3,19 +3,70 @@ package madhouse.bot.engine.game
 import madhouse.bot.data.PvpSettings
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.time.LocalDate
 import kotlin.math.abs
 
-fun runPvp(api: GameApi, settings: PvpSettings, stopped: () -> Boolean) {
+private const val MAX_PVP_PILL_REFILLS_PER_DAY = 7
+
+/** Утренняя докупка: в новые сутки добить энергию в пределах лимита 7 пилюльных refill/день. */
+fun ensureDailyPvpEnergyRefill(
+    api: GameApi,
+    settings: PvpSettings,
+    quotaFile: File,
+    stopped: () -> Boolean,
+    dayTracker: () -> LocalDate?,
+    onDayTracked: (LocalDate) -> Unit,
+) {
+    if (!settings.enabled || !settings.buyEnergyPills) return
+    val today = LocalDate.now()
+    if (dayTracker() == today) return
+    syncPvpRefillDay(quotaFile)
+    try {
+        val hub = api.obj("GET", "/api/combat")
+        refillEnergyWithPillQuota(api, hub, settings, quotaFile, stopped)
+    } catch (error: ApiError) {
+        logPvp("PVP: докупка энергии — $error")
+    }
+    onDayTracked(today)
+}
+
+/** PVP после боя с боссом: при необходимости refill в рамках суточной квоты, затем бои. */
+fun runPvpAfterBoss(
+    api: GameApi,
+    settings: PvpSettings,
+    quotaFile: File,
+    stopped: () -> Boolean,
+) {
     if (!settings.enabled) return
+    syncPvpRefillDay(quotaFile)
     var hub = try {
         api.obj("GET", "/api/combat")
     } catch (error: ApiError) {
         logPvp("PVP: не прочитал состояние — $error")
         return
     }
+    hub = refillEnergyWithPillQuota(api, hub, settings, quotaFile, stopped) ?: return
+    val energyLeft = hub.optJSONObject("energy")?.optInt("current", 0) ?: 0
+    if (energyLeft <= 0) {
+        if (settings.buyEnergyPills && pvpRefillQuotaLeft(quotaFile) <= 0) {
+            logPvp("PVP: нет энергии, суточный лимит refill (7) исчерпан")
+        }
+        return
+    }
+    runPvpBattles(api, hub, settings, quotaFile, stopped)
+}
+
+private fun runPvpBattles(
+    api: GameApi,
+    hub: JSONObject,
+    settings: PvpSettings,
+    quotaFile: File,
+    stopped: () -> Boolean,
+) {
+    var hub = hub
     var myRating = hub.optInt("combatRating", 0)
     PlayerBoard.noteCombatRating(myRating.toLong())
-    hub = ensureEnergy(api, hub, settings, stopped) ?: return
     val medkits = Medkits()
     medkits.type = "heal_full"
     while ((hub.optJSONObject("energy")?.optInt("current", 0) ?: 0) > 0) {
@@ -68,18 +119,31 @@ fun runPvp(api: GameApi, settings: PvpSettings, stopped: () -> Boolean) {
             break
         }
         PlayerBoard.noteCombatRating(hub.optInt("combatRating", myRating).toLong())
+        hub = refillEnergyWithPillQuota(api, hub, settings, quotaFile, stopped) ?: break
+        if ((hub.optJSONObject("energy")?.optInt("current", 0) ?: 0) <= 0) break
     }
 }
 
-private fun ensureEnergy(api: GameApi, hub: JSONObject, settings: PvpSettings, stopped: () -> Boolean): JSONObject? {
+private fun refillEnergyWithPillQuota(
+    api: GameApi,
+    hub: JSONObject,
+    settings: PvpSettings,
+    quotaFile: File,
+    stopped: () -> Boolean,
+): JSONObject? {
+    if (!settings.buyEnergyPills) return hub
     var current = hub
     var energy = current.optJSONObject("energy") ?: return current
-    while ((energy.optInt("current", 0) < energy.optInt("max", 4)) && settings.buyEnergyPills) {
+    while (
+        pvpRefillQuotaLeft(quotaFile) > 0 &&
+        energy.optInt("current", 0) < energy.optInt("max", 4)
+    ) {
         val price = energy.optJSONObject("refillPrice")
         if (price?.optString("currency") != "pills") break
         val amount = price.optInt("amount", 0)
         if (amount <= 0) break
-        logPvp("PVP: покупаю энергию за $amount пилюль")
+        val leftBefore = pvpRefillQuotaLeft(quotaFile)
+        logPvp("PVP: покупаю энергию за $amount пилюль (refill $leftBefore/$MAX_PVP_PILL_REFILLS_PER_DAY на сегодня)")
         val refill = try {
             api.obj("POST", "/api/combat/energy/refill", JSONObject().put("operationId", op("combat-refill")))
         } catch (error: ApiError) {
@@ -90,11 +154,55 @@ private fun ensureEnergy(api: GameApi, hub: JSONObject, settings: PvpSettings, s
             logPvp("PVP: ${refill.optString("error")}")
             break
         }
+        recordPvpPillRefill(quotaFile)
+        val leftAfter = pvpRefillQuotaLeft(quotaFile)
+        logPvp("PVP: энергия пополнена, осталось refill $leftAfter/$MAX_PVP_PILL_REFILLS_PER_DAY")
         current = current.copyEnergy(refill.optJSONObject("energy"))
         energy = current.optJSONObject("energy") ?: break
         sleepMs(400, stopped)
     }
     return current
+}
+
+private fun syncPvpRefillDay(quotaFile: File) {
+    val today = LocalDate.now().toString()
+    val root = readPvpRefillRoot(quotaFile)
+    if (root.optString("date") != today) {
+        root.put("date", today)
+        root.put("pillRefillsUsed", 0)
+        writePvpRefillRoot(quotaFile, root)
+    }
+}
+
+private fun pvpRefillQuotaLeft(quotaFile: File): Int {
+    syncPvpRefillDay(quotaFile)
+    val used = readPvpRefillRoot(quotaFile).optInt("pillRefillsUsed", 0).coerceAtLeast(0)
+    return (MAX_PVP_PILL_REFILLS_PER_DAY - used).coerceAtLeast(0)
+}
+
+private fun recordPvpPillRefill(quotaFile: File) {
+    syncPvpRefillDay(quotaFile)
+    val root = readPvpRefillRoot(quotaFile)
+    val used = root.optInt("pillRefillsUsed", 0) + 1
+    root.put("pillRefillsUsed", used)
+    writePvpRefillRoot(quotaFile, root)
+}
+
+private fun readPvpRefillRoot(file: File): JSONObject {
+    if (!file.isFile) return JSONObject()
+    return try {
+        JSONObject(file.readText(Charsets.UTF_8))
+    } catch (_: Exception) {
+        JSONObject()
+    }
+}
+
+private fun writePvpRefillRoot(file: File, root: JSONObject) {
+    if (root.optString("date").isBlank()) {
+        root.put("date", LocalDate.now().toString())
+    }
+    file.parentFile?.mkdirs()
+    file.writeText(root.toString(2) + "\n", Charsets.UTF_8)
 }
 
 private fun JSONObject.copyEnergy(next: JSONObject?): JSONObject {

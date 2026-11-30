@@ -298,6 +298,17 @@ class BossStore(private val context: Context) {
         return true
     }
 
+    /** Счётчик paid_count мог изменить движок — подтянуть в UI. */
+    fun refreshDicePaidCount(): Boolean {
+        val config = readObject(configFile) ?: return false
+        val count = config.optJSONObject("dice")?.optInt("paid_count", diceSettings.paidCount)
+            ?: return false
+        val safe = count.coerceAtLeast(0)
+        if (safe == diceSettings.paidCount) return false
+        diceSettings = diceSettings.copy(paidCount = safe)
+        return true
+    }
+
     fun setDiceSettings(next: DiceSettings) {
         diceSettings = next.copy(paidCount = next.paidCount.coerceIn(0, 999))
         val root = readObject(configFile) ?: JSONObject()

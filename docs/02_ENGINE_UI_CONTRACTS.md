@@ -1,102 +1,65 @@
-# Engine ↔ UI contracts (implement before large moves)
+# Граница UI ↔ движок
 
-> **Архив (Python / `rf_bot`).** В Android репозитории граница UI↔движок — `BossViewModel` + `EngineBridge` + `BotEngine`. См. `03_ANDROID_IMPLEMENTATION.md`.
+Реализация для Android: worker-поток (`madhouse-kotlin`) + главный поток (Compose).
 
-Define in `rf_bot/engine/` first, then migrate logic behind these APIs.  
-Android ViewModel will mirror the same surface.
+## Управление жизненным циклом — `BotEngine`
 
----
+| Метод | Назначение |
+|-------|------------|
+| `start(context)` | Останавливает предыдущий поток, создаёт `BossRunner`, проверяет JWT, запускает `run(token)` |
+| `stop(context)` | `runner.stop = true`, `join` до 8 с |
+| `freshToken` / `renewToken` | Чтение `token.txt` или обновление через `TelegramAuth` + `GameAuth` |
 
-## `EngineController` (`rf_bot/engine/controller.py`)
+Старт/стоп с UI обычно через `BotService` (foreground), не напрямую из Activity.
 
-One instance per app session.
+## События на UI — `EngineBridge`
 
-| API | Purpose |
-|-----|---------|
-| `start(mode: RunMode)` | Start worker thread(s) |
-| `stop(reason=None)` | Cooperative stop (`BotStopped` semantics) |
-| `pause_after_fault()` | Same as today after HTTP 500 / read timeout |
-| `is_running` | UI button state |
-| `snapshot_settings() -> SettingsSnapshot` | Thread-safe read of `LiveSettings` |
-| `patch_settings(**kwargs)` | Live edits from UI while running |
-| `run_one_shot(job: JobKind)` | Scan bosses/works, friend cleanup, gear scan — without full boss loop |
+Вызывается из worker-потока; обновления `StateFlow` маршалятся на main через `Handler`.
 
-**`RunMode` (minimum):** `BOSS_LOOP` (+ `IDLE` if needed).
+| API | Потребитель |
+|-----|-------------|
+| `postLog(channel, line)` | Каналы: `Main`, `Battle`, `Work`, `Gear`, `Friend`, `Drop`, `Casino`, `Mutagen`, … — логи на вкладке боссов |
+| `postBattle(revision, text)` | Текст боя + ревизия (панель внизу на вкладке «Боссы») |
+| `postRunning(running)` | Синхронизация кнопки Старт/Стоп |
+| `postSessionDrop` / `clearSessionDrops` | Вкладка «Дроп» за сессию |
 
-**`JobKind` (examples):** `SCAN_BOSSES`, `SCAN_WORKS`, `SCAN_GEAR`, `FRIEND_CLEANUP`, `FRIEND_INVITE_CLAN`, `REFRESH_STATS`.
+Подписка в UI: `BossViewModel` и Compose `collectAsStateWithLifecycle()`.
 
----
+## Состояние экрана — `BossViewModel`
 
-## Event bus (`rf_bot/engine/events.py`)
+| Источник | Данные |
+|----------|--------|
+| `BossStore` | Боссы, глобальные настройки, работы, gear, side settings |
+| `EngineBridge` | Логи, бой, `engineRunning`, дропы сессии |
+| `PlayerBoard` | Карточка персонажа (`readPlayer` / `/api/me`) |
+| `TelegramPromptBus` | Модальный ввод кода 2FA / пароля TDLib |
 
-Subscribers receive events from worker thread; **desktop adapter** must marshal to UI thread (`root.after(0, ...)`).  
-`rf_bot` must not import Tkinter.
+Тяжёлые операции (сканы, `fetchStatProgressFromServer`) — `viewModelScope` + `Dispatchers.IO`, UI обновляется на Main.
 
-| Event | Fields |
-|-------|--------|
-| `LogLine` | `channel`: Main \| Battle \| Work \| Gear \| Friend \| Drop \| Casino \| Mutagen; `text` |
-| `TokenRenewed` | optional `expires_at` |
-| `AuthRequired` | `message` |
-| `AuthFailed` | `message` |
-| `BotStateChanged` | `running`, optional `reason` |
-| `DbRevisionChanged` | `revision` (UI reloads lists) |
-| `ProgressHint` | optional `kind`, `payload` |
+## Авторизация
 
-**Subscribe:** `controller.subscribe(callback: Callable[[Event], None])`
+| Компонент | Роль |
+|-----------|------|
+| `GameAuth` | Обмен `initData` → JWT, запись `token.txt` |
+| `TelegramAuth` | TDLib, mini-app, вызов `TelegramPromptBus.ask` |
+| `GameApi` | HTTP с белым списком путей, 401 → `renew()` |
 
-**Acceptance (Phase E prep):** stub controller emits `LogLine`; desktop subscriber updates log widget.
+Промпт Telegram реализован в `BossScreen` (диалог по `TelegramPromptBus.active`).
 
----
+## Правила потоков
 
-## Auth facade (`rf_bot/auth/facade.py`)
+- `GameApi.request`, `BattleHub`, цикл в `BossRunner` — **только** worker-поток.
+- Прямых сетевых вызовов из `@Composable` нет.
+- Остановка кооперативная: `stopped()` замыкание и `Runner.stop`.
 
-Wraps `telegram_auth` (move implementation to `rf_bot/auth/telegram.py` when convenient).
+## HTTP и хаб
 
-```python
-class AuthPrompt(Protocol):
-    def __call__(self, title: str, text: str, secret: bool = False) -> str | None: ...
-```
+- База: `https://cargohustle.online` (`GameApi.GAME_BASE`).
+- WebSocket: `wss://cargohustle.online/api/hubs/game?access_token=…`.
+- Кадры SignalR: разделитель `U+001E`, handshake `{"protocol":"json","version":1}`.
 
-| Function | Behavior |
-|----------|----------|
-| `get_game_token(force=False) -> str` | Fresh token from file or renew |
-| `renew_token(prompt: AuthPrompt \| None) -> str` | Telethon flow; `None` prompt → `NeedsTelegramLogin` |
+## `operationId`
 
-**Desktop:** `gui_desktop/prompts.py` implements `AuthPrompt`.  
-**Android later:** Compose/Activity implements same protocol.
+Формат `prefix-uuid` или uuid (`GameApi.op`). Примеры префиксов: `boss-start`, `combat-attack`, `combat-item-use`, `work-<id>-task-<id>`, `dice-start`, `dice-reroll`, `dice-collect`, `combat-start`, `combat-refill`.
 
-**Client:** uses injected token provider calling facade — never opens dialogs.
-
----
-
-## Logging (`rf_bot/logging/sinks.py`)
-
-Replace module-level `log()`, `battle_log()`, etc. with:
-
-- `LogRouter` — register sinks per channel
-- Controller registers sink → forwards to event bus
-- Default dev sink: stderr
-
-Remove globals `LIVE` and log functions from `rf_bot` public surface; inject into controller.
-
----
-
-## Paths & secrets (`rf_bot/persistence/paths.py`)
-
-Single source for:
-
-- `ROOT`, `DEFAULT_CONFIG`, `DEFAULT_DB`, `DEFAULT_WORKS`, `DEFAULT_GEAR`, `DEFAULT_FRIENDS`, `DEFAULT_TOKEN`, `FATAL_LOG`
-
-**Never log:** full token, `initData`, session file contents.
-
----
-
-## Android-oriented helpers (add during refactor)
-
-| Helper | Why |
-|--------|-----|
-| `new_operation_id(prefix: str) -> str` | Port `boss-start-`, `work-` UUID rules |
-| `extra_delay(bounds: tuple[float, float]) -> float` | Document jitter formula |
-| UTC parsing for `*Utc` fields | One function in `rf_bot/util/time.py` |
-
-Document in code which API calls are **worker-thread only**.
+Время с полями `*Utc` — `parseUtc` в `Drops.kt` (UTC, дробные секунды до 6 знаков).

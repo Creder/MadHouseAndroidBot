@@ -1,38 +1,38 @@
-# Правила для агентов (текущий репозиторий)
+# Правила для агентов
 
 ## Контекст
 
-- Репозиторий **только Android** (`android/app`, пакет `madhouse.bot`).
-- Поведение бота должно совпадать с десктопным эталоном там, где функция уже портирована.
-- Документы `01_REFACTORING_PLAN.md` и `02_ENGINE_UI_CONTRACTS.md` — архив Python-плана.
+- Только Android: `android/app`, пакет `madhouse.bot`.
+- Эталон поведения — логика в коде и чеклист [04_QA_CHECKLIST.md](04_QA_CHECKLIST.md), не внешние доки.
 
 ## Строгие правила
 
-1. **Без «улучшений» геймплея** — если пользователь не просит иное: багфиксы и паритет, не новая логика.
-2. **Секреты** — не логировать JWT, `initData`, `api_hash`, содержимое сессий.
-3. **Коммиты** — только по запросу пользователя.
-4. **Минимальный diff** — в стиле существующего Kotlin/Compose кода.
+1. Без смены игровой логики, если пользователь не просит — фиксы и мелкие UX-правки.
+2. Не логировать JWT, `initData`, `api_hash`, байты сессии.
+3. Коммиты — только по запросу пользователя.
+4. Минимальный diff, стиль как в соседних Kotlin-файлах.
 
-## Где что менять
+## Карта файлов
 
 | Область | Файлы |
 |---------|--------|
 | UI / вкладки | `ui/BossScreen.kt`, `ui/SideScreens.kt` |
-| Состояние экрана | `BossViewModel.kt` |
-| JSON, импорт | `data/BossStore.kt`, `data/*Models.kt` |
+| Состояние | `BossViewModel.kt` |
+| JSON / импорт | `data/BossStore.kt`, `data/BossModels.kt` |
 | Цикл боссов | `engine/game/BossRunner.kt`, `BotEngine.kt` |
-| HTTP / хаб | `engine/game/GameApi.kt`, `BattleHub.kt` |
+| HTTP / WS | `engine/game/GameApi.kt`, `BattleHub.kt` |
+| Стороны | `engine/game/Sides.kt`, `Friends.kt`, `DiceGame.kt`, … |
 | Фон | `service/BotService.kt` |
 | Telegram | `auth/TelegramAuth.kt`, `auth/GameAuth.kt` |
 
-Worker-поток: тяжёлая сеть и SignalR не на main thread; в UI — через `EngineBridge` / `StateFlow`.
+Worker-поток: сеть и SignalR; UI — `EngineBridge` / `StateFlow` ([02_ENGINE_UI_CONTRACTS.md](02_ENGINE_UI_CONTRACTS.md)).
 
-## Проверка
+## Документация
 
-После нетривиальных изменений — пункты из `04_QA_CHECKLIST.md` на устройстве (босс, 401→renew, медкиты, стоп/старт сервиса).
+После изменения формата JSON, вкладок или API игры — обновить `01_CONFIG_AND_DATA.md`, `03_ANDROID_IMPLEMENTATION.md` и при необходимости `android/README.md`.
 
-## Сообщения коммитов (если просят закоммитить)
+## Коммиты (по запросу)
 
-- `feat(android): …` — новая вкладка или игровая функция
-- `fix(android): …` — исправление
-- `docs: …` — только документация
+- `feat(android): …`
+- `fix(android): …`
+- `docs: …`

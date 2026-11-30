@@ -173,6 +173,9 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
                     if (store.refreshStatProgress()) {
                         statProgressFlow.value = store.statProgress
                     }
+                    if (store.refreshDicePaidCount()) {
+                        diceFlow.value = store.diceSettings
+                    }
                 }
                 wasRunning = running
                 delay(2_000)
