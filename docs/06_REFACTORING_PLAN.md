@@ -46,7 +46,7 @@
 
 - **BossStore** → `ConfigRepository`, `BossDatabaseRepository`, `WorksGearRepository`, тонкий `BossStore`.
 - **UI** → `ui/tabs/*`, `ui/SettingsSheet.kt`, короткий `BossScreen`.
-- **2.2 начато:** `ui/tabs/CharacterTab`, `ui/boss/BattleBar`, `ui/settings/SetupSheet`, `ui/components/*`; остальные вкладки пока в `SideScreens.kt`.
+- **2.2 сделано:** все вкладки в `ui/tabs/*`, боссы в `ui/boss/*`, `BossScreen` только координатор; `SideScreens.kt` удалён.
 - **BossViewModel** → один `BossUiState` или Flow из store; сканы в use-case.
 
 ## Фаза 3 — По необходимости

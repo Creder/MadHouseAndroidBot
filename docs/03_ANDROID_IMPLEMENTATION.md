@@ -6,7 +6,7 @@
 
 | Слой | Реализация |
 |------|------------|
-| UI | Jetpack Compose Material 3, `BossScreen` + `SideScreens.kt` |
+| UI | Jetpack Compose Material 3, `BossScreen` + `ui/tabs/*` |
 | Состояние | `BossViewModel`, `BossStore`, `StateFlow` |
 | Движок | `BotEngine` → `BossRunner` на потоке `madhouse-kotlin` |
 | HTTP | OkHttp, `GameApi` (белый список `/api/...`) |
