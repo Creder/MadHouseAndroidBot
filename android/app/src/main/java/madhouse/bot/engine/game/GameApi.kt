@@ -19,6 +19,7 @@ private val ALLOWED = listOf(
     "/api/bosses", "/api/me", "/api/clothing/by-category/", "/api/floors",
     "/api/weapons", "/api/pets", "/api/friends", "/api/works", "/api/clans",
     "/api/players", "/api/leaderboard", "/api/mutagens", "/api/stash",
+    "/api/character-stats", "/api/dice-game", "/api/combat",
 )
 
 class ApiError(val status: Int, val payload: Any?) : RuntimeException("HTTP $status: ${payloadMessage(payload)}")
@@ -42,7 +43,7 @@ class GameApi(
 
     fun request(method: String, path: String, body: JSONObject? = null, query: String = ""): Any {
         if (ALLOWED.none { path.startsWith(it) }) {
-            throw RuntimeException("запрос вне боёв с боссами: $path")
+            throw RuntimeException("API не в белом списке бота: $path")
         }
         ensureToken(false)
         return send(method, path, body, query, retryAuth = true)

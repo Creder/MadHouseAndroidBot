@@ -19,11 +19,21 @@ data class StatUpgradeSettings(
 data class StatUpgradeProgress(
     val madnessUsed: Int = 0,
     val madnessLimit: Int = 0,
+    val madnessRemaining: Int = 0,
     val aggressionUsed: Int = 0,
     val aggressionLimit: Int = 0,
+    val aggressionRemaining: Int = 0,
     val rageUsed: Int = 0,
     val rageLimit: Int = 0,
+    val rageRemaining: Int = 0,
 )
+
+fun statProgressLabel(used: Int, limit: Int, remaining: Int): String = when {
+    limit > 0 -> "$used / $limit"
+    remaining > 0 -> "$used / ${used + remaining}"
+    used > 0 -> "$used"
+    else -> "—"
+}
 
 data class PvpSettings(
     val enabled: Boolean = false,

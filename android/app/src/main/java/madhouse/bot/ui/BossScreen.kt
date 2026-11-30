@@ -240,6 +240,8 @@ fun BossScreen(viewModel: BossViewModel) {
                     statSettings = statUpgrades,
                     statProgress = statProgress,
                     onStatChange = viewModel::setStatUpgrades,
+                    onRefreshStatProgress = viewModel::reloadStatProgress,
+                    onFetchStatProgress = viewModel::fetchStatProgressFromServer,
                     onScan = { viewModel.scanGearNow() },
                     onWeaponCurrency = { viewModel.setUpgradeCurrency("weapon", it) },
                     onPetCurrency = { viewModel.setUpgradeCurrency("pet", it) },

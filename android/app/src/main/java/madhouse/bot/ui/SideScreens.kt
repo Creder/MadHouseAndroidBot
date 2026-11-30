@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -53,6 +54,7 @@ import madhouse.bot.data.DiceSettings
 import madhouse.bot.data.PvpSettings
 import madhouse.bot.data.StatUpgradeProgress
 import madhouse.bot.data.StatUpgradeSettings
+import madhouse.bot.data.statProgressLabel
 import madhouse.bot.data.defaultDiceCombos
 import kotlinx.coroutines.launch
 import madhouse.bot.data.BossStashLink
@@ -414,77 +416,187 @@ fun GearTab(
     statSettings: StatUpgradeSettings,
     statProgress: StatUpgradeProgress,
     onStatChange: (StatUpgradeSettings) -> Unit,
+    onRefreshStatProgress: () -> Unit,
+    onFetchStatProgress: () -> Unit,
     onScan: () -> Unit,
     onWeaponCurrency: (String) -> Unit,
     onPetCurrency: (String) -> Unit,
     onToggle: (GearItem, Boolean) -> Unit,
 ) {
+    val subPager = rememberPagerState(pageCount = { 4 })
+    val scope = rememberCoroutineScope()
+    val gearPages = listOf("Оружие", "Питомцы", "Статы", "Журнал")
     val upgradable = items.filter { it.level < it.maxLevel }
-    fun statsLine(kind: String): String {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding(),
+    ) {
+        TabRow(selectedTabIndex = subPager.currentPage) {
+            gearPages.forEachIndexed { index, title ->
+                Tab(
+                    selected = subPager.currentPage == index,
+                    onClick = { scope.launch { subPager.animateScrollToPage(index) } },
+                    text = { Text(title) },
+                )
+            }
+        }
+        HorizontalPager(state = subPager, modifier = Modifier.fillMaxSize()) { page ->
+            when (page) {
+                0 -> GearListPage(
+                    title = "Оружие",
+                    kind = "weapon",
+                    items = items,
+                    upgradable = upgradable,
+                    currency = weaponCurrency,
+                    gold = gold,
+                    pills = pills,
+                    scanning = scanning,
+                    onScan = onScan,
+                    onCurrency = onWeaponCurrency,
+                    onToggle = onToggle,
+                )
+                1 -> GearListPage(
+                    title = "Питомцы",
+                    kind = "pet",
+                    items = items,
+                    upgradable = upgradable,
+                    currency = petCurrency,
+                    gold = gold,
+                    pills = pills,
+                    scanning = scanning,
+                    onScan = onScan,
+                    onCurrency = onPetCurrency,
+                    onToggle = onToggle,
+                )
+                2 -> StatsUpgradePage(
+                    statSettings = statSettings,
+                    statProgress = statProgress,
+                    onStatChange = onStatChange,
+                    onRefresh = onRefreshStatProgress,
+                    onFetch = onFetchStatProgress,
+                )
+                else -> Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                ) {
+                    ChannelJournal("Журнал прокачки", log, startOpen = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GearListPage(
+    title: String,
+    kind: String,
+    items: List<GearItem>,
+    upgradable: List<GearItem>,
+    currency: String,
+    gold: Long?,
+    pills: Long?,
+    scanning: Boolean,
+    onScan: () -> Unit,
+    onCurrency: (String) -> Unit,
+    onToggle: (GearItem, Boolean) -> Unit,
+) {
+    fun statsLine(): String {
         val rows = items.filter { it.kind == kind }
         val picked = rows.count { it.picked }
         val done = rows.count { it.level >= it.maxLevel }
         val left = rows.count { it.picked && it.level < it.maxLevel }
         return "макс $done · в очереди $left · отмечено $picked / ${rows.size}"
     }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .navigationBarsPadding()
-            .padding(horizontal = 12.dp),
+    val rows = upgradable.filter { it.kind == kind }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp),
     ) {
-        Text(
-            "Сначала отмеченное оружие, потом питомцы, до 50 уровня или пока хватает выбранной валюты. На максимуме и не надетое выбрать нельзя.",
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(vertical = 8.dp),
-        )
-        Text("Монеты: ${fmtCount(gold)}", fontWeight = FontWeight.SemiBold)
-        Text("Пилюли: ${fmtCount(pills)}", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 4.dp))
-        UpgradeCurrencyPicker("Валюта для оружия", weaponCurrency, onWeaponCurrency)
-        Spacer(Modifier.height(4.dp))
-        UpgradeCurrencyPicker("Валюта для питомцев", petCurrency, onPetCurrency)
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = onScan, enabled = !scanning, modifier = Modifier.fillMaxWidth()) {
-            Text(if (scanning) "Сканирую…" else "Сканировать оружие и питомцев")
-        }
-        Spacer(Modifier.height(8.dp))
-        ChannelJournal("Журнал", log)
-        Text("Прокачка статов (раз в сутки)", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
-        StatToggleRow("Безумие", statSettings.madness, statProgress.madnessUsed, statProgress.madnessLimit) {
-            onStatChange(statSettings.copy(madness = it))
-        }
-        StatToggleRow("Агрессия", statSettings.aggression, statProgress.aggressionUsed, statProgress.aggressionLimit) {
-            onStatChange(statSettings.copy(aggression = it))
-        }
-        StatToggleRow("Ярость", statSettings.rage, statProgress.rageUsed, statProgress.rageLimit) {
-            onStatChange(statSettings.copy(rage = it))
-        }
-        if (upgradable.isEmpty()) {
-            Text("Всё отмеченное уже на максимуме.", style = MaterialTheme.typography.bodySmall)
-        }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 12.dp),
-        ) {
-            listOf("weapon" to "Оружие", "pet" to "Питомцы").forEach { (kind, title) ->
-                val rows = upgradable.filter { it.kind == kind }
-                item(key = "gear-$kind") {
-                    Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(statsLine(kind), style = MaterialTheme.typography.bodySmall)
-                    }
+        item("${kind}-head") {
+            Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                Text(
+                    "До 50 уровня или пока хватает валюты. На максимуме выбрать нельзя.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text("Монеты: ${fmtCount(gold)}", fontWeight = FontWeight.SemiBold)
+                Text("Пилюли: ${fmtCount(pills)}", fontWeight = FontWeight.SemiBold)
+                val currencyTitle = if (kind == "weapon") "Валюта для оружия" else "Валюта для питомцев"
+                UpgradeCurrencyPicker(currencyTitle, currency, onCurrency)
+                Button(onClick = onScan, enabled = !scanning, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (scanning) "Сканирую…" else "Сканировать $title")
                 }
-                if (rows.isEmpty()) {
-                    item(key = "gear-empty-$kind") {
-                        Text("Пока нет", style = MaterialTheme.typography.bodySmall)
-                    }
-                } else {
-                    items(rows, key = { "$kind-${it.id}" }) { item ->
-                        val currency = if (kind == "weapon") weaponCurrency else petCurrency
-                        GearCard(item, currency) { checked -> onToggle(item, checked) }
-                    }
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                Text(statsLine(), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (rows.isEmpty()) {
+            item("${kind}-empty") {
+                Text("Нет доступных для прокачки.", style = MaterialTheme.typography.bodySmall)
+            }
+        } else {
+            items(rows, key = { "$kind-${it.id}" }) { item ->
+                GearCard(item, currency) { checked -> onToggle(item, checked) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatsUpgradePage(
+    statSettings: StatUpgradeSettings,
+    statProgress: StatUpgradeProgress,
+    onStatChange: (StatUpgradeSettings) -> Unit,
+    onRefresh: () -> Unit,
+    onFetch: () -> Unit,
+) {
+    LaunchedEffect(Unit) { onRefresh() }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp),
+    ) {
+        item("stats-intro") {
+            Text(
+                "Раз в сутки. Счётчик «прокачано / лимит» обновляется после боя и по кнопке ниже.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onFetch, modifier = Modifier.weight(1f)) {
+                    Text("Обновить с сервера")
+                }
+                OutlinedButton(onClick = onRefresh, modifier = Modifier.weight(1f)) {
+                    Text("Из файла")
                 }
             }
+        }
+        item("stats-madness") {
+            StatToggleRow(
+                "Безумие",
+                statSettings.madness,
+                statProgress.madnessUsed,
+                statProgress.madnessLimit,
+                statProgress.madnessRemaining,
+            ) { onStatChange(statSettings.copy(madness = it)) }
+        }
+        item("stats-aggression") {
+            StatToggleRow(
+                "Агрессия",
+                statSettings.aggression,
+                statProgress.aggressionUsed,
+                statProgress.aggressionLimit,
+                statProgress.aggressionRemaining,
+            ) { onStatChange(statSettings.copy(aggression = it)) }
+        }
+        item("stats-rage") {
+            StatToggleRow(
+                "Ярость",
+                statSettings.rage,
+                statProgress.rageUsed,
+                statProgress.rageLimit,
+                statProgress.rageRemaining,
+            ) { onStatChange(statSettings.copy(rage = it)) }
         }
     }
 }
@@ -588,6 +700,7 @@ private fun StatToggleRow(
     enabled: Boolean,
     used: Int,
     limit: Int,
+    remaining: Int,
     onChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -597,8 +710,9 @@ private fun StatToggleRow(
         Checkbox(checked = enabled, onCheckedChange = onChange)
         Text(label, modifier = Modifier.weight(1f))
         Text(
-            if (limit > 0) "$used / $limit" else "—",
-            style = MaterialTheme.typography.bodySmall,
+            statProgressLabel(used, limit, remaining),
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.bodyMedium,
         )
     }
 }

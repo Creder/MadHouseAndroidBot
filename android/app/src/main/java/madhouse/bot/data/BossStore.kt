@@ -810,23 +810,35 @@ class BossStore(private val context: Context) {
     private fun readStatProgress(): StatUpgradeProgress {
         val file = File(context.filesDir, "stat_progress.json")
         val root = readObject(file) ?: return StatUpgradeProgress()
-        fun slot(key: String): Pair<Int, Int> {
-            val node = root.optJSONObject(key) ?: return 0 to 0
-            val used = node.optInt("used", 0)
-            val limit = node.optInt("limit", 0)
-            return used to limit
+        fun slot3(key: String): Triple<Int, Int, Int> {
+            val node = root.optJSONObject(key) ?: return Triple(0, 0, 0)
+            return Triple(
+                node.optInt("used", 0),
+                node.optInt("limit", 0),
+                node.optInt("remaining", 0),
+            )
         }
-        val (mu, ml) = slot("madness")
-        val (au, al) = slot("aggression")
-        val (ru, rl) = slot("rage")
+        val (mu, ml, mr) = slot3("madness")
+        val (au, al, ar) = slot3("aggression")
+        val (ru, rl, rr) = slot3("rage")
         return StatUpgradeProgress(
             madnessUsed = mu,
             madnessLimit = ml,
+            madnessRemaining = mr,
             aggressionUsed = au,
             aggressionLimit = al,
+            aggressionRemaining = ar,
             rageUsed = ru,
             rageLimit = rl,
+            rageRemaining = rr,
         )
+    }
+
+    fun writeStatProgress(root: JSONObject) {
+        val file = File(context.filesDir, "stat_progress.json")
+        file.parentFile?.mkdirs()
+        file.writeText(root.toString(2) + "\n")
+        statProgress = readStatProgress()
     }
 
     private fun readStashLinks(): List<BossStashLink> {

@@ -24,6 +24,7 @@ import madhouse.bot.engine.game.readPlayer
 import madhouse.bot.engine.game.refreshStash
 import madhouse.bot.engine.game.scanBosses
 import madhouse.bot.engine.game.scanGear
+import madhouse.bot.engine.game.parseStatProgressFromMe
 import madhouse.bot.engine.game.scanWorks
 import madhouse.bot.engine.parseBattlePanel
 import madhouse.bot.data.BossStashLink
@@ -331,6 +332,7 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
             val me = GameApi(token, { BotEngine.renewToken(app) }, { false }).obj("GET", "/api/me")
+            parseStatProgressFromMe(me)?.let { store.writeStatProgress(it) }
             PlayerBoard.publish(readPlayer(me))
         } catch (_: Exception) {
             val known = PlayerBoard.card.value
@@ -408,6 +410,39 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     fun setPvpSettings(value: PvpSettings) {
         store.setPvpSettings(value)
         pvpFlow.value = store.pvpSettings
+    }
+
+    fun reloadStatProgress() {
+        store.refreshStatProgress()
+        statProgressFlow.value = store.statProgress
+    }
+
+    fun fetchStatProgressFromServer() = viewModelScope.launch(Dispatchers.IO) {
+        try {
+            val token = BotEngine.freshToken(getApplication())
+            if (token.isBlank()) {
+                toastFlow.value = "Нет сессии — импортируй ключ или Telegram"
+                return@launch
+            }
+            val me = GameApi(token, { BotEngine.renewToken(getApplication()) }, { false }).obj("GET", "/api/me")
+            val snapshot = parseStatProgressFromMe(me)
+            if (snapshot == null) {
+                withContext(Dispatchers.Main) {
+                    reloadStatProgress()
+                    toastFlow.value = "Лимиты в /api/me нет — запусти бота с прокачкой статов"
+                }
+                return@launch
+            }
+            store.writeStatProgress(snapshot)
+            withContext(Dispatchers.Main) {
+                statProgressFlow.value = store.statProgress
+                toastFlow.value = "Счётчики статов обновлены"
+            }
+        } catch (error: Exception) {
+            withContext(Dispatchers.Main) {
+                toastFlow.value = error.message ?: "Не удалось обновить счётчики"
+            }
+        }
     }
 
     fun updateBoss(row: BossRow) {

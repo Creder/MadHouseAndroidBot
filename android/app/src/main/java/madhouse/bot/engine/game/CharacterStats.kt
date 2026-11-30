@@ -55,6 +55,17 @@ fun runCharacterStats(api: GameApi, config: StatUpgradeSettings, progressFile: F
     }
 }
 
+fun saveStatUpgradeSnapshot(upgrade: JSONObject?, file: File) {
+    writeProgress(file, progressOf(upgrade))
+}
+
+fun parseStatProgressFromMe(me: JSONObject): JSONObject? {
+    val direct = me.optJSONObject("characterStatsUpgrade")
+    if (direct != null) return progressOf(direct)
+    val player = me.optJSONObject("player")?.optJSONObject("characterStatsUpgrade")
+    return if (player != null) progressOf(player) else null
+}
+
 private fun progressOf(upgrade: JSONObject?): JSONObject {
     val root = JSONObject()
     if (upgrade == null) return root
