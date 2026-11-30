@@ -41,7 +41,12 @@ fun refreshStatProgressFromMe(api: GameApi, progressFile: File) {
     }
 }
 
-fun runCharacterStats(api: GameApi, config: StatUpgradeSettings, progressFile: File, stopped: () -> Boolean) {
+fun runCharacterStats(
+    api: GameApi,
+    config: StatUpgradeSettings,
+    progressFile: File,
+    stopped: () -> Boolean
+) {
     if (!config.madness && !config.aggression && !config.rage) return
     val queue = buildList {
         if (config.madness) add("madness")
@@ -79,19 +84,25 @@ fun runCharacterStats(api: GameApi, config: StatUpgradeSettings, progressFile: F
             } catch (error: ApiError) {
                 when (error.status) {
                     429 -> {
-                        val wait = ((error.payload as? JSONObject)?.optDouble("retryAfterSeconds", 5.0) ?: 5.0) * 1000
+                        val wait =
+                            ((error.payload as? JSONObject)?.optDouble("retryAfterSeconds", 5.0)
+                                ?: 5.0) * 1000
                         logGear("Статы: лимит запросов, жду ${wait.toLong() / 1000} с")
                         sleepMs(wait.toLong().coerceAtLeast(2_000), stopped)
                         continue@statLoop
                     }
+
                     409 -> {
-                        progress = markStatDailyExhausted(progress, progressFile, stat, error.payload)
+                        progress =
+                            markStatDailyExhausted(progress, progressFile, stat, error.payload)
                         logGear("Статы $stat: дневной лимит (409)")
                         break@statLoop
                     }
+
                     else -> {
                         if (isDailyLimitPayload(error.payload)) {
-                            progress = markStatDailyExhausted(progress, progressFile, stat, error.payload)
+                            progress =
+                                markStatDailyExhausted(progress, progressFile, stat, error.payload)
                             logGear("Статы $stat: дневной лимит")
                             break@statLoop
                         }
@@ -133,10 +144,6 @@ fun runCharacterStats(api: GameApi, config: StatUpgradeSettings, progressFile: F
             }
         }
     }
-}
-
-fun saveStatUpgradeSnapshot(upgrade: JSONObject?, file: File) {
-    writeProgress(file, progressOf(upgrade))
 }
 
 fun parseStatProgressFromMe(me: JSONObject): JSONObject? {

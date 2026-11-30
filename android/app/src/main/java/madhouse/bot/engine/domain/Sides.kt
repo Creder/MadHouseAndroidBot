@@ -1,20 +1,24 @@
 package madhouse.bot.engine.domain
 
-import madhouse.bot.engine.network.n
-import madhouse.bot.engine.network.op
-import madhouse.bot.engine.network.obj
-
-import madhouse.bot.engine.network.ApiError
-import madhouse.bot.engine.network.Stopped
-
-import madhouse.bot.engine.network.GameApi
-
 import madhouse.bot.data.JsonFiles
+import madhouse.bot.engine.network.ApiError
+import madhouse.bot.engine.network.GameApi
+import madhouse.bot.engine.network.Stopped
+import madhouse.bot.engine.network.n
+import madhouse.bot.engine.network.obj
+import madhouse.bot.engine.network.op
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-fun runWorks(api: GameApi, workIds: List<Int>, delayMin: Long, delayMax: Long, worksFile: File, stopped: () -> Boolean) {
+fun runWorks(
+    api: GameApi,
+    workIds: List<Int>,
+    delayMin: Long,
+    delayMax: Long,
+    worksFile: File,
+    stopped: () -> Boolean
+) {
     for (workId in workIds) {
         if (stopped()) throw Stopped()
         val state = try {
@@ -75,7 +79,9 @@ fun runWorks(api: GameApi, workIds: List<Int>, delayMin: Long, delayMax: Long, w
             if (result.optBoolean("cycleCompleted")) logWork("$place: все работы выполнены, энергия ${left ?: "—"}")
             else logWork("$place: энергия ${left ?: "—"}")
             val progress = result.optJSONArray("tasks")?.let { tasks ->
-                (0 until tasks.length()).firstNotNullOfOrNull { tasks.optJSONObject(it)?.takeIf { row -> row.n("id") == taskId }?.n("progress") }
+                (0 until tasks.length()).firstNotNullOfOrNull {
+                    tasks.optJSONObject(it)?.takeIf { row -> row.n("id") == taskId }?.n("progress")
+                }
             }
             if (!result.optBoolean("cycleCompleted") && progress == before) {
                 logWork("$place: прогресс не сдвинулся")
@@ -89,7 +95,11 @@ fun runWorks(api: GameApi, workIds: List<Int>, delayMin: Long, delayMax: Long, w
 private fun openWork(api: GameApi, workId: Int, stopped: () -> Boolean): JSONObject {
     repeat(4) { attempt ->
         try {
-            return api.obj("POST", "/api/works/open", JSONObject().put("workId", workId).put("locale", "ru"))
+            return api.obj(
+                "POST",
+                "/api/works/open",
+                JSONObject().put("workId", workId).put("locale", "ru")
+            )
         } catch (error: ApiError) {
             if (error.status != 429 || attempt == 3) throw error
             sleepMs(2000, stopped)
@@ -143,7 +153,8 @@ private fun noteWorkCycles(file: File, workId: Int, cycles: Int) {
 
 private fun nextTask(tasks: JSONArray?): JSONObject? {
     if (tasks == null) return null
-    val rows = (0 until tasks.length()).mapNotNull { tasks.optJSONObject(it) }.sortedBy { it.n("id") ?: 0 }
+    val rows =
+        (0 until tasks.length()).mapNotNull { tasks.optJSONObject(it) }.sortedBy { it.n("id") ?: 0 }
     return rows.firstOrNull { task ->
         if (task.optBoolean("completed")) return@firstOrNull false
         val progress = task.n("progress")
@@ -182,13 +193,17 @@ fun runGear(
         }
         while (true) {
             if (stopped()) throw Stopped()
-            val payload = if (kind == "weapon") api.obj("GET", "/api/weapons/$id") else api.obj("GET", "/api/pets/$id")
+            val payload = if (kind == "weapon") api.obj("GET", "/api/weapons/$id") else api.obj(
+                "GET",
+                "/api/pets/$id"
+            )
             val node = payload.obj(kind) ?: JSONObject()
             val level = node.n("level") ?: 0
             val cap = minOf(node.n("maxLevel") ?: 50, 50)
             val cost = (node.optJSONArray("upgradeOptions") ?: JSONArray()).let { options ->
                 (0 until options.length()).firstNotNullOfOrNull { index ->
-                    options.optJSONObject(index)?.takeIf { it.optString("currency") == currency }?.n("currentCost")
+                    options.optJSONObject(index)?.takeIf { it.optString("currency") == currency }
+                        ?.n("currentCost")
                 }
             }
             if (level >= cap) {
@@ -233,7 +248,15 @@ fun runGear(
     }
 }
 
-private fun noteGear(file: File, kind: String, id: Int, level: Int, cap: Int, cost: Int?, currency: String) {
+private fun noteGear(
+    file: File,
+    kind: String,
+    id: Int,
+    level: Int,
+    cap: Int,
+    cost: Int?,
+    currency: String
+) {
     if (!file.isFile) return
     val root = try {
         JSONObject(file.readText())

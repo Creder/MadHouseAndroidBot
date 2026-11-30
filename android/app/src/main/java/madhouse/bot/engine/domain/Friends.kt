@@ -1,13 +1,10 @@
 package madhouse.bot.engine.domain
 
+import madhouse.bot.engine.network.ApiError
+import madhouse.bot.engine.network.GameApi
+import madhouse.bot.engine.network.Stopped
 import madhouse.bot.engine.network.n
 import madhouse.bot.engine.network.obj
-
-import madhouse.bot.engine.network.ApiError
-import madhouse.bot.engine.network.Stopped
-
-import madhouse.bot.engine.network.GameApi
-
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -49,7 +46,14 @@ fun befriendAfterFight(
             extraDelay(delayMin, delayMax, stopped)
             val sent = sendRequest(api, pid, name, stopped) ?: continue
             when {
-                sent.opt("success") == false -> logFriend("не отправил заявку $name #$pid: ${sent.optString("error")}")
+                sent.opt("success") == false -> logFriend(
+                    "не отправил заявку $name #$pid: ${
+                        sent.optString(
+                            "error"
+                        )
+                    }"
+                )
+
                 sent.optBoolean("isDuplicate") -> logFriend("заявка уже была: $name #$pid")
                 else -> logFriend("Заявка в друзья: $name #$pid")
             }
@@ -69,7 +73,8 @@ private fun battlePeople(battle: JSONObject): List<Pair<Int, String>> {
         val part = people.optJSONObject(index) ?: continue
         val id = part.n("playerId") ?: continue
         if (!seen.add(id)) continue
-        val name = part.optString("nickname").ifBlank { part.optString("username") }.ifBlank { id.toString() }
+        val name = part.optString("nickname").ifBlank { part.optString("username") }
+            .ifBlank { id.toString() }
         found.add(id to name)
     }
     return found
@@ -110,13 +115,19 @@ private fun pageIds(
     return found
 }
 
-private fun sendRequest(api: GameApi, playerId: Int, name: String, stopped: () -> Boolean): JSONObject? {
+private fun sendRequest(
+    api: GameApi,
+    playerId: Int,
+    name: String,
+    stopped: () -> Boolean
+): JSONObject? {
     repeat(4) { attempt ->
         try {
             return api.obj("POST", "/api/friends/requests", JSONObject().put("playerId", playerId))
         } catch (error: ApiError) {
             if (error.status == 429 && attempt < 3) {
-                val retry = (error.payload as? JSONObject)?.optDouble("retryAfterSeconds", 2.0) ?: 2.0
+                val retry =
+                    (error.payload as? JSONObject)?.optDouble("retryAfterSeconds", 2.0) ?: 2.0
                 val wait = (retry * 1000).toLong().coerceAtLeast(1000)
                 logFriend("лимит заявок, жду ${wait / 1000} с и повторяю $name")
                 sleepMs(wait, stopped)

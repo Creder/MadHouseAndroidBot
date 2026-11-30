@@ -1,18 +1,14 @@
 package madhouse.bot.engine.domain
 
-import madhouse.bot.engine.realtime.BattleBoard
-
-import madhouse.bot.engine.network.n
-import madhouse.bot.engine.network.op
-import madhouse.bot.engine.network.obj
-
-import madhouse.bot.engine.network.ApiError
-import madhouse.bot.engine.network.Stopped
-
-import madhouse.bot.engine.network.GameApi
-import madhouse.bot.engine.realtime.BattleHub
-
 import madhouse.bot.data.Settings
+import madhouse.bot.engine.network.ApiError
+import madhouse.bot.engine.network.GameApi
+import madhouse.bot.engine.network.Stopped
+import madhouse.bot.engine.network.n
+import madhouse.bot.engine.network.obj
+import madhouse.bot.engine.network.op
+import madhouse.bot.engine.EngineRuntime
+import madhouse.bot.engine.realtime.BattleHub
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -51,19 +47,39 @@ fun fight(
     repairIfBroken(api, stopped)
     hub.arm(battleId)
     val started = System.currentTimeMillis()
-    BattleBoard.show(label, null, null, null)
+    EngineRuntime.battlePanel.show(label, null, null, null)
     try {
-        val outcome = fightLoop(api, db, hub, battleId, bossId, label, playerId, invite, delayMin, delayMax, medkits, damage, settings, stopped)
+        val outcome = fightLoop(
+            api,
+            db,
+            hub,
+            battleId,
+            bossId,
+            label,
+            playerId,
+            invite,
+            delayMin,
+            delayMax,
+            medkits,
+            damage,
+            settings,
+            stopped
+        )
         val seconds = (System.currentTimeMillis() - started) / 1000
         return "$outcome, длился ${seconds / 60}м ${seconds % 60}с, $label"
     } finally {
         hub.leave(battleId)
-        BattleBoard.clear()
+        EngineRuntime.battlePanel.clear()
     }
 }
 
 private fun postBattle(name: String, battle: JSONObject?, elapsed: String?, playerId: Int?) {
-    BattleBoard.show(name, battle?.n("bossHealth"), battle?.n("bossMaxHealth"), battle?.optJSONArray("participants"))
+    EngineRuntime.battlePanel.show(
+        name,
+        battle?.n("bossHealth"),
+        battle?.n("bossMaxHealth"),
+        battle?.optJSONArray("participants")
+    )
 }
 
 private fun fightLoop(
@@ -83,14 +99,24 @@ private fun fightLoop(
     stopped: () -> Boolean,
 ): String {
     var toldStop = false
-        var gateAt = 0L
-        while (true) {
+    var gateAt = 0L
+    while (true) {
         if (stopped()) throw Stopped()
         val snap = settings()
         val battle = api.obj("GET", "/api/bosses/battles/$battleId")
         postBattle(label, battle, null, playerId)
         if (battle.optString("status") != "active") {
-            return finish(api, db, hub, battleId, bossId, label, battle.optString("status"), battle, stopped)
+            return finish(
+                api,
+                db,
+                hub,
+                battleId,
+                bossId,
+                label,
+                battle.optString("status"),
+                battle,
+                stopped
+            )
         }
         if (!inBattle(battle, playerId)) return "тебя нет в этом бою"
         if (!snap.useMedkits && (battle.n("playerHealth") ?: 1) <= 0) {
@@ -99,16 +125,51 @@ private fun fightLoop(
             return ended
         }
         waitCooldown(battle, delayMin, delayMax, stopped)
-        if (snap.useMedkits && snap.preventDeath && !healBefore(api, battleId, battle, bossId, medkits, damage, snap, delayMin, delayMax, stopped)) {
+        if (snap.useMedkits && snap.preventDeath && !healBefore(
+                api,
+                battleId,
+                battle,
+                bossId,
+                medkits,
+                damage,
+                snap,
+                delayMin,
+                delayMax,
+                stopped
+            )
+        ) {
             continue
         }
         if (snap.useMedkits && !snap.preventDeath && (battle.n("playerHealth") ?: 1) <= 0) {
-            if (!drinkOnce(api, battleId, battle, medkits, snap, delayMin, delayMax, stopped)) continue
+            if (!drinkOnce(
+                    api,
+                    battleId,
+                    battle,
+                    medkits,
+                    snap,
+                    delayMin,
+                    delayMax,
+                    stopped
+                )
+            ) continue
         }
         val result = try {
-            api.obj("POST", "/api/bosses/battles/$battleId/attack", JSONObject().put("operationId", op("combat-attack")))
+            api.obj(
+                "POST",
+                "/api/bosses/battles/$battleId/attack",
+                JSONObject().put("operationId", op("combat-attack"))
+            )
         } catch (error: ApiError) {
-            if (error.status == 409 || error.status == 400) return finishFromGet(api, db, hub, battleId, bossId, label, "бой остановлен: $error", stopped)
+            if (error.status == 409 || error.status == 400) return finishFromGet(
+                api,
+                db,
+                hub,
+                battleId,
+                bossId,
+                label,
+                "бой остановлен: $error",
+                stopped
+            )
             if (error.status == 429) {
                 sleepMs(2000, stopped)
                 continue
@@ -118,7 +179,16 @@ private fun fightLoop(
         if (result.opt("success") == false) {
             val err = result.optString("error").ifBlank { "unknown" }
             if (err == "battle_finished" || err == "battle_not_active") {
-                return finishFromGet(api, db, hub, battleId, bossId, label, "бой остановлен: $err", stopped)
+                return finishFromGet(
+                    api,
+                    db,
+                    hub,
+                    battleId,
+                    bossId,
+                    label,
+                    "бой остановлен: $err",
+                    stopped
+                )
             }
             logBattle("удар не прошёл: $err")
             waitCooldown(result.obj("battle") ?: battle, delayMin, delayMax, stopped)
@@ -145,7 +215,17 @@ private fun fightLoop(
             }
         }
         if (done.optString("status").isNotBlank() && done.optString("status") != "active") {
-            return finish(api, db, hub, battleId, bossId, label, done.optString("status"), done, stopped)
+            return finish(
+                api,
+                db,
+                hub,
+                battleId,
+                bossId,
+                label,
+                done.optString("status"),
+                done,
+                stopped
+            )
         }
     }
 }
@@ -181,7 +261,7 @@ private fun finish(
     stopped: () -> Boolean,
 ): String {
     val settled = awaitSettled(hub, battleId, stopped)
-    if (settled != null) PlayerBoard.noteFight(settled)
+    if (settled != null) EngineRuntime.player.noteFight(settled)
     val reward = battle.optJSONObject("reward") ?: settled?.optJSONObject("reward")
     val drops = reward?.optJSONArray("drops")
     val health = battle.n("bossHealth") ?: settled?.n("bossHealth")
@@ -231,7 +311,8 @@ private fun hold(
 ): String? {
     logBattle("Здоровье 0, аптечки выключены, жду сигнала конца боя")
     hub.arm(battleId)
-    var askAt = (parseUtc(battle.optString("expiresAtUtc")) ?: (System.currentTimeMillis() + 60_000)) + 2_000
+    var askAt = (parseUtc(battle.optString("expiresAtUtc"))
+        ?: (System.currentTimeMillis() + 60_000)) + 2_000
     try {
         while (true) {
             if (settings().useMedkits) {
@@ -270,8 +351,15 @@ private fun inBattle(battle: JSONObject, playerId: Int): Boolean {
     return false
 }
 
-private fun waitCooldown(battle: JSONObject, delayMin: Long, delayMax: Long, stopped: () -> Boolean) {
-    val until = parseUtc(battle.optString("cooldownUntilUtc")) ?: parseUtc(battle.obj("cooldown")?.optString("untilUtc"))
+private fun waitCooldown(
+    battle: JSONObject,
+    delayMin: Long,
+    delayMax: Long,
+    stopped: () -> Boolean
+) {
+    val until = parseUtc(battle.optString("cooldownUntilUtc")) ?: parseUtc(
+        battle.obj("cooldown")?.optString("untilUtc")
+    )
     if (until != null) sleepMs((until - System.currentTimeMillis()).coerceAtLeast(0), stopped)
     extraDelay(delayMin, delayMax, stopped)
 }
@@ -339,7 +427,8 @@ private fun drinkOnce(
         val bought = api.obj(
             "POST",
             "/api/me/bag/combat-items/buy",
-            JSONObject().put("type", medkits.type).put("currency", "gold").put("quantity", amount).put("operationId", op()),
+            JSONObject().put("type", medkits.type).put("currency", "gold").put("quantity", amount)
+                .put("operationId", op()),
         )
         if (bought.opt("success") == false) {
             logBattle("не купил аптечку: ${bought.optString("error")}")
@@ -386,8 +475,14 @@ fun repairIfBroken(api: GameApi, stopped: () -> Boolean): Boolean {
     if (!dura.optBoolean("isBroken")) return true
     val id = worn.n("weaponId") ?: return false
     logBattle("Чиню ${worn.optString("name")} #$id перед боем")
-    val result = api.obj("POST", "/api/weapons/repair", JSONObject().put("weaponId", id).put("operationId", op()))
-    if (result.opt("success") == false || result.obj("durability")?.optBoolean("isBroken") == true) {
+    val result = api.obj(
+        "POST",
+        "/api/weapons/repair",
+        JSONObject().put("weaponId", id).put("operationId", op())
+    )
+    if (result.opt("success") == false || result.obj("durability")
+            ?.optBoolean("isBroken") == true
+    ) {
         logBattle("не починил оружие")
         return false
     }
@@ -406,7 +501,8 @@ private fun sendInvites(api: GameApi, battleId: String, mode: String): Boolean {
         val sent = api.obj(
             "POST",
             "/api/bosses/battles/$battleId/invitations/bulk",
-            JSONObject().put("operationId", op()).put("onlyAvailable", true).put("onlyOnline", true),
+            JSONObject().put("operationId", op()).put("onlyAvailable", true)
+                .put("onlyOnline", true),
         )
         if (sent.opt("success") == false) {
             logBattle("не пригласил друзей: ${sent.optString("error")}")

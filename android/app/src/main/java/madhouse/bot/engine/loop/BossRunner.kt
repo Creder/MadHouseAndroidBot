@@ -1,17 +1,13 @@
 package madhouse.bot.engine.loop
 
-import madhouse.bot.engine.network.obj
-
-import madhouse.bot.engine.network.ApiError
-import madhouse.bot.engine.network.GameApi
-import madhouse.bot.engine.network.Stopped
-import madhouse.bot.engine.network.n
-import madhouse.bot.engine.network.op
-import madhouse.bot.engine.realtime.BattleBoard
-import madhouse.bot.engine.realtime.BattleHub
+import android.content.Context
+import madhouse.bot.data.BossPick
+import madhouse.bot.data.BotConfig
+import madhouse.bot.data.Settings
+import madhouse.bot.engine.BotEngine
+import madhouse.bot.engine.EngineRuntime
 import madhouse.bot.engine.domain.DropDb
 import madhouse.bot.engine.domain.Medkits
-import madhouse.bot.engine.domain.PlayerBoard
 import madhouse.bot.engine.domain.befriendAfterFight
 import madhouse.bot.engine.domain.ensureDailyCharacterStats
 import madhouse.bot.engine.domain.ensureDailyDice
@@ -21,28 +17,26 @@ import madhouse.bot.engine.domain.logBattle
 import madhouse.bot.engine.domain.logMain
 import madhouse.bot.engine.domain.readPlayer
 import madhouse.bot.engine.domain.repairIfBroken
-import madhouse.bot.engine.domain.runCharacterStats
-import madhouse.bot.engine.domain.runDice
 import madhouse.bot.engine.domain.runGear
 import madhouse.bot.engine.domain.runMutagens
 import madhouse.bot.engine.domain.runPvpAfterBoss
 import madhouse.bot.engine.domain.runWorks
 import madhouse.bot.engine.domain.sleepMs
-
-import android.content.Context
-import madhouse.bot.data.BotConfig
-import madhouse.bot.data.BossPick
-import madhouse.bot.data.Settings
-import madhouse.bot.engine.BotEngine
-import madhouse.bot.engine.EngineBridge
-import madhouse.bot.engine.EngineRuntime
+import madhouse.bot.engine.network.ApiError
+import madhouse.bot.engine.network.GameApi
+import madhouse.bot.engine.network.Stopped
+import madhouse.bot.engine.network.n
+import madhouse.bot.engine.network.obj
+import madhouse.bot.engine.network.op
+import madhouse.bot.engine.realtime.BattleHub
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
 
 class BossRunner(private val context: Context) {
-    @Volatile var stop = false
+    @Volatile
+    var stop = false
     private val stopped = { stop }
 
     fun run(token: String) {
@@ -52,8 +46,7 @@ class BossRunner(private val context: Context) {
         val hub = BattleHub(api, stopped)
         val medkits = Medkits()
         val damage = mutableMapOf<Int, Int>()
-        EngineRuntime.onEngineStarting()
-        EngineBridge.postRunning(true)
+        EngineRuntime.bridge.postRunning(true)
         logMain("Запуск движка…")
         var playerId = 0
         var booted = false
@@ -65,202 +58,237 @@ class BossRunner(private val context: Context) {
         var statRunDay: LocalDate? = null
         var diceRunDay: LocalDate? = null
         var pvpEnergyRefillDay: LocalDate? = null
+        var battleResumeChecked = false
         val progressFile = File(files, "stat_progress.json")
         try {
             while (!stop) {
                 try {
-                if (!booted) {
-                    val me = api.obj("GET", "/api/me")
-                    PlayerBoard.publish(readPlayer(me))
-                    playerId = me.n("playerId") ?: throw RuntimeException("нет playerId")
-                    logMain("Игрок ${me.optString("nickname").ifBlank { me.optString("username") }} #$playerId")
-                    pullStatistics(api, db)
-                    booted = true
-                }
-                val settings = loadSettings()
-                ensureDailyCharacterStats(
-                    api,
-                    settings.statUpgrades,
-                    progressFile,
-                    stopped,
-                    dayTracker = { statRunDay },
-                    onDayTracked = { statRunDay = it },
-                )
-                ensureDailyDice(
-                    api,
-                    settings.dice,
-                    File(files, BotConfig.FILE_NAME),
-                    settings.delayMin,
-                    settings.delayMax,
-                    stopped,
-                    dayTracker = { diceRunDay },
-                    onDayTracked = { diceRunDay = it },
-                )
-                ensureDailyPvpEnergyRefill(
-                    api,
-                    settings.pvp,
-                    File(files, "pvp_energy_refills.json"),
-                    stopped,
-                    dayTracker = { pvpEnergyRefillDay },
-                    onDayTracked = { pvpEnergyRefillDay = it },
-                )
-                val order = enabled(db, settings)
-                if (order.isEmpty()) {
-                    logMain("Никого в очереди. В карточке босса включи «В очереди» и Сохранить.")
-                    sleepMs(settings.pollMs, stopped)
-                    continue
-                }
-                if (current == null) {
-                    if (settings.weapons.isNotEmpty() || settings.pets.isNotEmpty()) {
-                        runGear(
-                            api,
-                            settings.weapons,
-                            settings.pets,
-                            settings.weaponCurrency,
-                            settings.petCurrency,
-                            File(files, "gear.json"),
-                            stopped,
+                    if (!booted) {
+                        val me = api.obj("GET", "/api/me")
+                        EngineRuntime.player.publish(readPlayer(me))
+                        playerId = me.n("playerId") ?: throw RuntimeException("нет playerId")
+                        logMain(
+                            "Игрок ${
+                                me.optString("nickname").ifBlank { me.optString("username") }
+                            } #$playerId"
                         )
+                        pullStatistics(api, db)
+                        booted = true
                     }
-                    if (settings.mutagens) runMutagens(api, settings.mutagenTargets, stopped)
-                    val priorityHit = takePriority(api, db, settings)
-                    if (priorityHit != null) {
-                        current = priorityHit
-                        priority = true
-                    }
-                }
-                if (current == null) {
-                    val open = order.filter { db.stopReason(it.second, it.third.stop) == null }
-                    if (open.isEmpty()) {
-                        logMain("Все выбранные боссы закрыты")
+                    val settings = loadSettings()
+                    ensureDailyCharacterStats(
+                        api,
+                        settings.statUpgrades,
+                        progressFile,
+                        stopped,
+                        dayTracker = { statRunDay },
+                        onDayTracked = { statRunDay = it },
+                    )
+                    ensureDailyDice(
+                        api,
+                        settings.dice,
+                        File(files, BotConfig.FILE_NAME),
+                        settings.delayMin,
+                        settings.delayMax,
+                        stopped,
+                        dayTracker = { diceRunDay },
+                        onDayTracked = { diceRunDay = it },
+                    )
+                    ensureDailyPvpEnergyRefill(
+                        api,
+                        settings.pvp,
+                        File(files, "pvp_energy_refills.json"),
+                        stopped,
+                        dayTracker = { pvpEnergyRefillDay },
+                        onDayTracked = { pvpEnergyRefillDay = it },
+                    )
+                    val order = enabled(db, settings)
+                    if (order.isEmpty()) {
+                        logMain("Никого в очереди. В карточке босса включи «В очереди» и Сохранить.")
                         sleepMs(settings.pollMs, stopped)
                         continue
                     }
-                    val pick = open[cursor % open.size]
-                    val bossId = pick.second
-                    val flags = pick.third
-                    if (flags.approach == "invites") {
-                        if (announced != bossId) {
+                    if (current == null && !battleResumeChecked) {
+                        battleResumeChecked = true
+                        resumeOngoingBattle(api, db, order, playerId, stopped)?.let { current = it }
+                    }
+                    if (current == null) {
+                        if (settings.weapons.isNotEmpty() || settings.pets.isNotEmpty()) {
+                            runGear(
+                                api,
+                                settings.weapons,
+                                settings.pets,
+                                settings.weaponCurrency,
+                                settings.petCurrency,
+                                File(files, "gear.json"),
+                                stopped,
+                            )
+                        }
+                        if (settings.mutagens) runMutagens(api, settings.mutagenTargets, stopped)
+                        val priorityHit = takePriority(api, db, settings)
+                        if (priorityHit != null) {
+                            current = priorityHit
+                            priority = true
+                        }
+                    }
+                    if (current == null) {
+                        val open = order.filter { db.stopReason(it.second, it.third.stop) == null }
+                        if (open.isEmpty()) {
+                            logMain("Все выбранные боссы закрыты")
+                            sleepMs(settings.pollMs, stopped)
+                            continue
+                        }
+                        val pick = open[cursor % open.size]
+                        val bossId = pick.second
+                        val flags = pick.third
+                        if (flags.approach == "invites") {
+                            if (announced != bossId) {
+                                val card = api.obj("GET", "/api/bosses/$bossId")
+                                db.syncFromCard(card)
+                                val reason = db.stopReason(bossId, flags.stop)
+                                if (reason != null) {
+                                    logMain("Пропуск ${db.name(bossId)}: $reason")
+                                    cursor += 1
+                                    announced = null
+                                    continue
+                                }
+                                logBattle("Жду приглашение на босса ${db.name(bossId)}")
+                                announced = bossId
+                                waitFrom = System.currentTimeMillis()
+                            }
+                            val invite = inviteFor(api, bossId)
+                            if (invite == null) {
+                                val waited = System.currentTimeMillis() - waitFrom
+                                if (waited >= settings.inviteWaitMs && open.size > 1) {
+                                    logBattle("нет приглашения на босса ${db.name(bossId)}, дальше по очереди")
+                                    cursor += 1
+                                    announced = null
+                                    continue
+                                }
+                                sleepMs(settings.pollMs, stopped)
+                                continue
+                            }
+                            if (!repairIfBroken(api, stopped)) {
+                                sleepMs(settings.pollMs, stopped)
+                                continue
+                            }
+                            val accepted = api.obj(
+                                "POST",
+                                "/api/bosses/invitations/${invite.optString("invitationId")}/accept",
+                                JSONObject().put("operationId", op()),
+                            )
+                            if (accepted.opt("success") == false) {
+                                logBattle("не принял: ${accepted.optString("error")}")
+                                sleepMs(settings.pollMs, stopped)
+                                continue
+                            }
+                            val battleId =
+                                accepted.obj("invitation")?.optString("battleId").orEmpty()
+                                    .ifBlank { invite.optString("battleId") }
+                            if (battleId.isBlank()) continue
+                            current = battleId to bossId
+                        } else {
+                            announced = null
                             val card = api.obj("GET", "/api/bosses/$bossId")
                             db.syncFromCard(card)
                             val reason = db.stopReason(bossId, flags.stop)
                             if (reason != null) {
                                 logMain("Пропуск ${db.name(bossId)}: $reason")
                                 cursor += 1
-                                announced = null
                                 continue
                             }
-                            logBattle("Жду приглашение на босса ${db.name(bossId)}")
-                            announced = bossId
-                            waitFrom = System.currentTimeMillis()
-                        }
-                        val invite = inviteFor(api, bossId)
-                        if (invite == null) {
-                            val waited = System.currentTimeMillis() - waitFrom
-                            if (waited >= settings.inviteWaitMs && open.size > 1) {
-                                logBattle("нет приглашения на босса ${db.name(bossId)}, дальше по очереди")
-                                cursor += 1
-                                announced = null
-                                continue
-                            }
-                            sleepMs(settings.pollMs, stopped)
-                            continue
-                        }
-                        if (!repairIfBroken(api, stopped)) {
-                            sleepMs(settings.pollMs, stopped)
-                            continue
-                        }
-                        val accepted = api.obj(
-                            "POST",
-                            "/api/bosses/invitations/${invite.optString("invitationId")}/accept",
-                            JSONObject().put("operationId", op()),
-                        )
-                        if (accepted.opt("success") == false) {
-                            logBattle("не принял: ${accepted.optString("error")}")
-                            sleepMs(settings.pollMs, stopped)
-                            continue
-                        }
-                        val battleId = accepted.obj("invitation")?.optString("battleId").orEmpty()
-                            .ifBlank { invite.optString("battleId") }
-                        if (battleId.isBlank()) continue
-                        current = battleId to bossId
-                    } else {
-                        announced = null
-                        val card = api.obj("GET", "/api/bosses/$bossId")
-                        db.syncFromCard(card)
-                        val reason = db.stopReason(bossId, flags.stop)
-                        if (reason != null) {
-                            logMain("Пропуск ${db.name(bossId)}: $reason")
-                            cursor += 1
-                            continue
-                        }
-                        val active = card.obj("activeBattle")
-                        if (active != null && active.optString("status") == "active" && inThis(active, playerId)) {
-                            current = active.optString("battleId") to bossId
-                            logBattle("Уже в бою с боссом ${db.name(bossId)}")
-                        } else if (card.obj("state")?.opt("canStartFight") == false) {
-                            logBattle("Бой с ${db.name(bossId)} сейчас начать нельзя, жду")
-                            sleepMs(settings.pollMs, stopped)
-                            continue
-                        } else {
-                            if (!repairIfBroken(api, stopped)) {
+                            val active = card.obj("activeBattle")
+                            if (active != null && active.optString("status") == "active" && inThis(
+                                    active,
+                                    playerId
+                                )
+                            ) {
+                                current = active.optString("battleId") to bossId
+                                logBattle("Уже в бою с боссом ${db.name(bossId)}")
+                            } else if (card.obj("state")?.opt("canStartFight") == false) {
+                                logBattle("Бой с ${db.name(bossId)} сейчас начать нельзя, жду")
                                 sleepMs(settings.pollMs, stopped)
                                 continue
+                            } else {
+                                if (!repairIfBroken(api, stopped)) {
+                                    sleepMs(settings.pollMs, stopped)
+                                    continue
+                                }
+                                logBattle("Начинаю бой с боссом ${db.name(bossId)}")
+                                val started = api.obj(
+                                    "POST",
+                                    "/api/bosses/$bossId/battles",
+                                    JSONObject().put("operationId", op("boss-start")),
+                                )
+                                if (started.opt("success") == false) {
+                                    logBattle("не начал бой: ${started.optString("error")}")
+                                    sleepMs(settings.pollMs, stopped)
+                                    continue
+                                }
+                                val battle = started.obj("battle")
+                                val battleId = battle?.optString("battleId").orEmpty()
+                                if (battleId.isBlank()) {
+                                    logBattle("сервер не вернул бой")
+                                    continue
+                                }
+                                current = battleId to bossId
                             }
-                            logBattle("Начинаю бой с боссом ${db.name(bossId)}")
-                            val started = api.obj(
-                                "POST",
-                                "/api/bosses/$bossId/battles",
-                                JSONObject().put("operationId", op("boss-start")),
-                            )
-                            if (started.opt("success") == false) {
-                                logBattle("не начал бой: ${started.optString("error")}")
-                                sleepMs(settings.pollMs, stopped)
-                                continue
-                            }
-                            val battle = started.obj("battle")
-                            val battleId = battle?.optString("battleId").orEmpty()
-                            if (battleId.isBlank()) {
-                                logBattle("сервер не вернул бой")
-                                continue
-                            }
-                            current = battleId to bossId
                         }
                     }
-                }
-                val (battleId, bossId) = current ?: continue
-                val flags = order.firstOrNull { it.second == bossId }?.third
-                val invite = if (priority) {
-                    if (settings.acceptFromInvite) "all" else "none"
-                } else {
-                    flags?.invite ?: "none"
-                }
-                val settingsNow = loadSettings()
-                val outcome = fight(
-                    api, db, hub, battleId, bossId, playerId, invite,
-                    settingsNow.delayMin, settingsNow.delayMax, medkits, damage, ::loadSettings, stopped,
-                )
-                logBattle(outcome)
-                pullBoss(api, db, bossId)
-                pullStatistics(api, db)
-                if (settingsNow.befriend) {
-                    befriendAfterFight(
-                        api, battleId, playerId, settingsNow.delayMin, settingsNow.delayMax, stopped,
+                    val (battleId, bossId) = current
+                    val flags = order.firstOrNull { it.second == bossId }?.third
+                    val invite = if (priority) {
+                        if (settings.acceptFromInvite) "all" else "none"
+                    } else {
+                        flags?.invite ?: "none"
+                    }
+                    val settingsNow = loadSettings()
+                    val outcome = fight(
+                        api,
+                        db,
+                        hub,
+                        battleId,
+                        bossId,
+                        playerId,
+                        invite,
+                        settingsNow.delayMin,
+                        settingsNow.delayMax,
+                        medkits,
+                        damage,
+                        ::loadSettings,
+                        stopped,
                     )
-                }
-                if (settingsNow.workIds.isNotEmpty()) {
-                    runWorks(
-                        api, settingsNow.workIds, settingsNow.delayMin, settingsNow.delayMax,
-                        File(files, "works.json"), stopped,
-                    )
-                }
-                if (settingsNow.pvp.enabled) {
-                    runPvpAfterBoss(api, settingsNow.pvp, File(files, "pvp_energy_refills.json"), stopped)
-                }
-                current = null
-                announced = null
-                priority = false
-                cursor += 1
+                    logBattle(outcome)
+                    pullBoss(api, db, bossId)
+                    pullStatistics(api, db)
+                    if (settingsNow.befriend) {
+                        befriendAfterFight(
+                            api,
+                            battleId,
+                            playerId,
+                            settingsNow.delayMin,
+                            settingsNow.delayMax,
+                            stopped,
+                        )
+                    }
+                    if (settingsNow.workIds.isNotEmpty()) {
+                        runWorks(
+                            api, settingsNow.workIds, settingsNow.delayMin, settingsNow.delayMax,
+                            File(files, "works.json"), stopped,
+                        )
+                    }
+                    if (settingsNow.pvp.enabled) {
+                        runPvpAfterBoss(
+                            api,
+                            settingsNow.pvp,
+                            File(files, "pvp_energy_refills.json"),
+                            stopped
+                        )
+                    }
+                    current = null
+                    announced = null
+                    priority = false
+                    cursor += 1
                 } catch (_: Stopped) {
                     break
                 } catch (error: ApiError) {
@@ -279,8 +307,7 @@ class BossRunner(private val context: Context) {
             logMain("Остановлен")
         } finally {
             hub.close()
-            BattleBoard.clear()
-            EngineBridge.postRunning(false)
+            EngineRuntime.onEngineStopped()
             logMain("Цикл боссов завершён")
         }
     }
@@ -330,7 +357,8 @@ class BossRunner(private val context: Context) {
     private fun takePriority(api: GameApi, db: DropDb, settings: Settings): Pair<String, Int>? {
         val wanted = settings.acceptFrom.map { it.lowercase() }.toSet()
         if (wanted.isEmpty()) return null
-        val payload = api.obj("GET", "/api/bosses/invitations", query = "direction=incoming&status=pending")
+        val payload =
+            api.obj("GET", "/api/bosses/invitations", query = "direction=incoming&status=pending")
         val items = payload.optJSONArray("items") ?: return null
         for (i in 0 until items.length()) {
             val invite = items.optJSONObject(i) ?: continue
@@ -344,7 +372,8 @@ class BossRunner(private val context: Context) {
                 JSONObject().put("operationId", op()),
             )
             if (accepted.opt("success") == false) return null
-            val battleId = accepted.obj("invitation")?.optString("battleId").orEmpty().ifBlank { invite.optString("battleId") }
+            val battleId = accepted.obj("invitation")?.optString("battleId").orEmpty()
+                .ifBlank { invite.optString("battleId") }
             if (battleId.isBlank()) return null
             logBattle("Приоритет: принимаю приглашение на босса ${db.name(bossId)} от $peer")
             return battleId to bossId
@@ -353,7 +382,8 @@ class BossRunner(private val context: Context) {
     }
 
     private fun inviteFor(api: GameApi, bossId: Int): JSONObject? {
-        val payload = api.obj("GET", "/api/bosses/invitations", query = "direction=incoming&status=pending")
+        val payload =
+            api.obj("GET", "/api/bosses/invitations", query = "direction=incoming&status=pending")
         val items = payload.optJSONArray("items") ?: return null
         for (i in 0 until items.length()) {
             val invite = items.optJSONObject(i) ?: continue
@@ -368,6 +398,33 @@ class BossRunner(private val context: Context) {
             if (people.optJSONObject(i)?.optInt("playerId") == playerId) return true
         }
         return false
+    }
+
+    /** После стопа/рестарта: подцепиться к активному бою из очереди, если сервер его ещё ведёт. */
+    private fun resumeOngoingBattle(
+        api: GameApi,
+        db: DropDb,
+        order: List<Triple<String, Int, BossPick>>,
+        playerId: Int,
+        stopped: () -> Boolean,
+    ): Pair<String, Int>? {
+        for ((_, bossId, _) in order) {
+            if (stopped()) return null
+            try {
+                val card = api.obj("GET", "/api/bosses/$bossId")
+                val active = card.obj("activeBattle") ?: continue
+                if (active.optString("status").lowercase() != "active") continue
+                if (!inThis(active, playerId)) continue
+                val battleId = active.optString("battleId").trim()
+                if (battleId.isEmpty()) continue
+                db.syncFromCard(card)
+                logBattle("Возобновляю бой с ${db.name(bossId)} (подключение к каналу)")
+                return battleId to bossId
+            } catch (_: Exception) {
+                continue
+            }
+        }
+        return null
     }
 
 }

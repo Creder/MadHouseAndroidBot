@@ -4,7 +4,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.util.UUID
@@ -13,7 +12,7 @@ import java.util.concurrent.TimeUnit
 const val GAME_BASE = "https://cargohustle.online"
 const val BROWSER_UA =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-        "(KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36"
+            "(KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36"
 
 private val ALLOWED = listOf(
     "/api/bosses", "/api/me", "/api/clothing/by-category/", "/api/floors",
@@ -22,7 +21,8 @@ private val ALLOWED = listOf(
     "/api/character-stats", "/api/dice-game", "/api/combat",
 )
 
-class ApiError(val status: Int, val payload: Any?) : RuntimeException("HTTP $status: ${payloadMessage(payload)}")
+class ApiError(val status: Int, val payload: Any?) :
+    RuntimeException("HTTP $status: ${payloadMessage(payload)}")
 
 class Stopped : RuntimeException()
 
@@ -49,7 +49,13 @@ class GameApi(
         return send(method, path, body, query, retryAuth = true)
     }
 
-    private fun send(method: String, path: String, body: JSONObject?, query: String, retryAuth: Boolean): Any {
+    private fun send(
+        method: String,
+        path: String,
+        body: JSONObject?,
+        query: String,
+        retryAuth: Boolean
+    ): Any {
         if (stopped()) throw Stopped()
         val url = GAME_BASE + path + if (query.isBlank()) "" else "?$query"
         val builder = Request.Builder()
@@ -81,7 +87,12 @@ class GameApi(
         if (token.isBlank()) throw RuntimeException("нет ключа игры")
     }
 
-    fun obj(method: String, path: String, body: JSONObject? = null, query: String = ""): JSONObject {
+    fun obj(
+        method: String,
+        path: String,
+        body: JSONObject? = null,
+        query: String = ""
+    ): JSONObject {
         val payload = request(method, path, body, query)
         return payload as? JSONObject ?: JSONObject()
     }
@@ -105,8 +116,6 @@ fun JSONObject.n(key: String): Int? {
 
 fun JSONObject.obj(key: String): JSONObject? = optJSONObject(key)
 
-fun JSONObject.arr(key: String): JSONArray = optJSONArray(key) ?: JSONArray()
-
 fun tokenFresh(token: String): Boolean {
     if (token.isBlank() || token.startsWith("paste ")) return false
     val parts = token.split('.')
@@ -114,11 +123,17 @@ fun tokenFresh(token: String): Boolean {
     val payload = parts[1]
     val padded = payload + "=".repeat((4 - payload.length % 4) % 4)
     val json = try {
-        JSONObject(String(android.util.Base64.decode(padded, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP)))
+        JSONObject(
+            String(
+                android.util.Base64.decode(
+                    padded,
+                    android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP
+                )
+            )
+        )
     } catch (_: Exception) {
         return false
     }
     val exp = json.optLong("exp", 0L)
-    if (exp <= 0L) return false
-    return exp * 1000L - System.currentTimeMillis() > 5 * 60 * 1000L
+    return exp > 0L && exp * 1000L - System.currentTimeMillis() > 5 * 60 * 1000L
 }

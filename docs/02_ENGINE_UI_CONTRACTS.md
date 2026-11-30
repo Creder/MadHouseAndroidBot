@@ -12,14 +12,14 @@
 
 Старт/стоп с UI обычно через `BotService` (foreground), не напрямую из Activity.
 
-## События на UI — `EngineBridge`
+## События на UI — `EngineRuntime.bridge`
 
 Вызывается из worker-потока; обновления `StateFlow` маршалятся на main через `Handler`.
 
 | API | Потребитель |
 |-----|-------------|
 | `postLog(channel, line)` | Каналы: `Main`, `Battle`, `Work`, `Gear`, `Friend`, `Drop`, `Casino`, `Mutagen`, … — логи на вкладке боссов |
-| `postBattle(BattleSnapshot)` | Панель боя внизу на вкладке «Боссы» (`BattleBoard` → main thread) |
+| `postBattle(BattleSnapshot)` | Панель боя внизу на вкладке «Боссы» (`EngineRuntime.battlePanel` → main thread) |
 | `postRunning(running)` | Синхронизация кнопки Старт/Стоп |
 | `postSessionDrop` / `clearSessionDrops` | Вкладка «Дроп» за сессию |
 
@@ -30,8 +30,8 @@
 | Источник | Данные |
 |----------|--------|
 | `BossStore` | Боссы, глобальные настройки, работы, gear, side settings |
-| `EngineBridge` | Логи, бой, `engineRunning`, дропы сессии |
-| `PlayerBoard` | Карточка персонажа (`readPlayer` / `/api/me`) |
+| `EngineRuntime.bridge` | Логи, бой, `engineRunning`, дропы сессии |
+| `EngineRuntime.player` | Карточка персонажа (`readPlayer` / `/api/me`) |
 | `TelegramPromptBus` | Модальный ввод кода 2FA / пароля TDLib |
 
 Тяжёлые операции (сканы, `fetchStatProgressFromServer`) — `viewModelScope` + `Dispatchers.IO`, UI обновляется на Main.

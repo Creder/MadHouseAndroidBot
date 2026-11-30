@@ -25,7 +25,7 @@
 | Фон | `service/BotService.kt` |
 | Telegram | `auth/TelegramAuth.kt`, `auth/GameAuth.kt` |
 
-Worker-поток: сеть и SignalR; UI — `EngineBridge` / `StateFlow` ([02_ENGINE_UI_CONTRACTS.md](02_ENGINE_UI_CONTRACTS.md)).
+Worker-поток: сеть и SignalR; UI — `EngineRuntime.bridge` / `StateFlow` ([02_ENGINE_UI_CONTRACTS.md](02_ENGINE_UI_CONTRACTS.md)).
 
 ## Документация
 

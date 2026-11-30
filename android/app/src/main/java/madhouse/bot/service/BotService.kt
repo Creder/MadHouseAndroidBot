@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import madhouse.bot.R
 import madhouse.bot.engine.BotEngine
-import madhouse.bot.engine.EngineBridge
+import madhouse.bot.engine.EngineRuntime
 
 /**
  * Keeps the process awake while the screen is off.
@@ -69,10 +69,10 @@ class BotService : Service() {
             )
             acquireWakeLock()
             _running.value = true
-            EngineBridge.postLog("Main", "Фоновая служба активна, запускаю движок…")
+            EngineRuntime.bridge.postLog("Main", "Фоновая служба активна, запускаю движок…")
             Thread({ BotEngine.start(applicationContext) }, "madhouse-service-start").start()
         } catch (error: Throwable) {
-            EngineBridge.postLog("Main", "Служба не поднялась: ${error.message ?: error.javaClass.simpleName}")
+            EngineRuntime.bridge.postLog("Main", "Служба не поднялась: ${error.message ?: error.javaClass.simpleName}")
             _running.value = false
             stopSelf()
         }
@@ -155,7 +155,7 @@ class BotService : Service() {
             try {
                 context.startForegroundService(intent)
             } catch (error: Throwable) {
-                EngineBridge.postLog(
+                EngineRuntime.bridge.postLog(
                     "Main",
                     "Не удалось запустить службу: ${error.message ?: error.javaClass.simpleName}. " +
                         "Нажми Старт ещё раз, не уходя с экрана приложения.",

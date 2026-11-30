@@ -1,5 +1,6 @@
 package madhouse.bot.engine.domain
 
+import madhouse.bot.engine.EngineRuntime
 import madhouse.bot.engine.network.n
 import madhouse.bot.engine.network.op
 import madhouse.bot.engine.network.obj
@@ -76,7 +77,7 @@ private fun runPvpBattles(
 ) {
     var hub = hub
     var myRating = hub.optInt("combatRating", 0)
-    PlayerBoard.noteCombatRating(myRating.toLong())
+    EngineRuntime.player.noteCombatRating(myRating.toLong())
     val medkits = Medkits()
     medkits.type = "heal_full"
     while ((hub.optJSONObject("energy")?.optInt("current", 0) ?: 0) > 0) {
@@ -99,7 +100,7 @@ private fun runPvpBattles(
             }
         }
         if (candidate == null) {
-            logPvp("PVP: нет подходящего противника (+30 рейтинга)")
+            logPvp("PVP: нет подходящего противника (+30 рейтинг, выживаемый крит)")
             return
         }
         val candidateId = candidate.optString("candidateId")
@@ -128,7 +129,7 @@ private fun runPvpBattles(
         } catch (_: Exception) {
             break
         }
-        PlayerBoard.noteCombatRating(hub.optInt("combatRating", myRating).toLong())
+        EngineRuntime.player.noteCombatRating(hub.optInt("combatRating", myRating).toLong())
         hub = refillEnergyWithPillQuota(api, hub, settings, quotaFile, stopped) ?: break
         if ((hub.optJSONObject("energy")?.optInt("current", 0) ?: 0) <= 0) break
     }
@@ -221,10 +222,44 @@ private fun JSONObject.copyEnergy(next: JSONObject?): JSONObject {
     return clone
 }
 
+private fun playerMaxHealth(hub: JSONObject): Int {
+    val fighter = hub.optJSONObject("fighter")
+    val fromFighter = fighter?.optInt("maxHealth", 0)?.takeIf { it > 0 }
+        ?: fighter?.n("maxHealth")
+    if (fromFighter != null && fromFighter > 0) return fromFighter
+    return hub.optInt("maxHealth", 0).takeIf { it > 0 } ?: 1
+}
+
+/** Удар с учётом крита (aggression×5, как в бою). */
+private fun opponentMaxHit(fighter: JSONObject, crit: Boolean): Long {
+    val aggression = fighter.n("aggression")?.toLong() ?: 0L
+    val baseHit = aggression * 5
+    if (!crit) return baseHit
+    val critMult = fighter.optDouble("criticalDamageMultiplier", 2.0)
+    return (baseHit * critMult).toLong()
+}
+
+/** Не берём того, кто может убить одним критом при полном HP. */
+private fun survivesOpponentCrit(fighter: JSONObject, playerMaxHp: Int): Boolean {
+    if (playerMaxHp <= 0) return false
+    val critChance = fighter.optDouble("critChance", 0.0)
+    val worst = if (critChance > 0.0) {
+        opponentMaxHit(fighter, crit = true)
+    } else {
+        opponentMaxHit(fighter, crit = false)
+    }
+    return playerMaxHp.toLong() > worst
+}
+
 private fun pickCandidate(hub: JSONObject, myRating: Int): JSONObject? {
+    val playerMaxHp = playerMaxHealth(hub)
     val items = hub.optJSONArray("candidates") ?: return null
     val tier30 = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
         .filter { it.optJSONObject("reward")?.optInt("combatRating", 0) == 30 }
+        .filter { cand ->
+            val fighter = cand.optJSONObject("fighter") ?: return@filter false
+            survivesOpponentCrit(fighter, playerMaxHp)
+        }
     if (tier30.isEmpty()) return null
     return tier30.minByOrNull { cand ->
         val fighter = cand.optJSONObject("fighter")
@@ -244,13 +279,19 @@ private fun pvpFightLoop(
     while (true) {
         if (stopped()) throw Stopped()
         val battle = api.obj("GET", "/api/combat/battles/$battleId")
-        val status = battle.optString("status")
+        val status = battle.optString("status").lowercase()
         if (status != "active") {
             val rating = battle.optInt("ratingAwarded", 0)
-            return when (status) {
-                "won" -> "победа${if (rating > 0) ", рейтинг +$rating" else ""}"
+            return when {
+                status == "won" -> "победа${if (rating > 0) ", рейтинг +$rating" else ""}"
+                status == "lost" || status == "defeated" ->
+                    "поражение${if (rating != 0) ", рейтинг $rating" else ""}"
                 else -> status.ifBlank { "конец боя" }
             }
+        }
+        val hpNow = battle.optInt("playerHealth", 0)
+        if (hpNow <= 0) {
+            return "поражение (0 HP)"
         }
         waitPvpCooldown(battle, stopped)
         maybeHealPvp(api, battleId, battle, settings, medkits, stopped)
@@ -269,9 +310,20 @@ private fun pvpFightLoop(
         }
         if (attack.opt("success") == false) return attack.optString("error", "удар не прошёл")
         val next = attack.optJSONObject("battle")
-        if (next != null && next.optString("status") != "active") {
+        if (next != null && next.optString("status").lowercase() != "active") {
             val rating = next.optInt("ratingAwarded", attack.optInt("ratingAwarded", 0))
-            return if (next.optString("status") == "won") "победа, рейтинг +$rating" else next.optString("status")
+            val end = next.optString("status").lowercase()
+            return when {
+                end == "won" -> "победа, рейтинг +$rating"
+                end == "lost" || end == "defeated" -> "поражение${if (rating != 0) ", рейтинг $rating" else ""}"
+                next.optInt("playerHealth", 1) <= 0 -> "поражение (0 HP)"
+                else -> next.optString("status")
+            }
+        }
+        if (attack.optJSONObject("battle")?.optInt("playerHealth", 1) == 0 ||
+            (next?.optInt("playerHealth", 1) ?: 1) <= 0
+        ) {
+            return "поражение (0 HP)"
         }
     }
 }
@@ -292,13 +344,9 @@ private fun maybeHealPvp(
     val playerHp = battle.optInt("playerHealth", 0)
     if (playerHp <= 0) return
     val opponent = battle.optJSONObject("opponent") ?: return
-    val aggression = opponent.n("aggression")?.toLong() ?: 0L
     val critChance = opponent.optDouble("critChance", 0.0)
-    val critMult = opponent.optDouble("criticalDamageMultiplier", 2.0)
-    val baseHit = aggression * 5
-    val critHit = (baseHit * critMult).toLong()
-    if (critChance <= 0.0) return
-    if (playerHp > critHit) return
+    val critHit = if (critChance > 0.0) opponentMaxHit(opponent, crit = true) else return
+    if (playerHp.toLong() > critHit) return
     logPvp("PVP: возможен крит $critHit при $playerHp HP, пью heal_full")
     usePvpMedkit(api, battleId, settings, medkits, stopped)
 }

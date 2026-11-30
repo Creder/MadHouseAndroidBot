@@ -1,16 +1,12 @@
 package madhouse.bot.engine.domain
 
-import madhouse.bot.engine.network.n
-import madhouse.bot.engine.network.obj
-
-import madhouse.bot.engine.network.ApiError
-
-import madhouse.bot.engine.network.GameApi
-import madhouse.bot.engine.network.op
-
 import android.content.Context
 import madhouse.bot.data.JsonFiles
 import madhouse.bot.engine.BotEngine
+import madhouse.bot.engine.EngineRuntime
+import madhouse.bot.engine.network.ApiError
+import madhouse.bot.engine.network.GameApi
+import madhouse.bot.engine.network.n
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -179,7 +175,7 @@ fun scanBosses(context: Context): String {
                 val card = api.obj("GET", "/api/bosses/$id")
                 db.syncFromCard(card)
                 val level = card.optJSONObject("state")?.n("playerLevel")
-                if (level != null) PlayerBoard.noteLevel(level.toLong())
+                if (level != null) EngineRuntime.player.noteLevel(level.toLong())
                 done++
                 if (done % 10 == 0 || done == ids.size) logMain("Скан боссов: $done/${ids.size}")
                 break
@@ -232,10 +228,11 @@ private fun apiOrNull(context: Context): GameApi? {
 }
 
 private fun readFloors(api: GameApi): List<FloorHead> {
-    val payload = api.request("GET", "/api/floors")
-    val rows = when (payload) {
+    val rows = when (val payload = api.request("GET", "/api/floors")) {
         is JSONArray -> payload
-        is JSONObject -> payload.optJSONArray("floors") ?: payload.optJSONArray("items") ?: JSONArray()
+        is JSONObject -> payload.optJSONArray("floors") ?: payload.optJSONArray("items")
+        ?: JSONArray()
+
         else -> JSONArray()
     }
     val floors = mutableListOf<FloorHead>()
@@ -269,7 +266,11 @@ private fun floorInfo(api: GameApi, code: String): JSONObject? {
 private fun openScanned(api: GameApi, workId: Int, block: String): JSONObject? {
     repeat(4) { attempt ->
         try {
-            return api.obj("POST", "/api/works/open", JSONObject().put("workId", workId).put("locale", "ru"))
+            return api.obj(
+                "POST",
+                "/api/works/open",
+                JSONObject().put("workId", workId).put("locale", "ru")
+            )
         } catch (error: ApiError) {
             if (error.status == 429 && attempt < 3) {
                 logWork("$block: лимит запросов, жду")

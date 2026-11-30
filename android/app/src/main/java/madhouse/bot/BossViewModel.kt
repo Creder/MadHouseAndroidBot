@@ -30,9 +30,8 @@ import madhouse.bot.data.TelegramFields
 import madhouse.bot.data.groupBosses
 import madhouse.bot.data.groupWorks
 import madhouse.bot.engine.BotEngine
-import madhouse.bot.engine.EngineBridge
+import madhouse.bot.engine.EngineRuntime
 import madhouse.bot.engine.LogChannel
-import madhouse.bot.engine.domain.PlayerBoard
 import madhouse.bot.engine.domain.PlayerCard
 import madhouse.bot.engine.domain.parseStatProgressFromMe
 import madhouse.bot.engine.domain.readPlayer
@@ -61,9 +60,9 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     val scanningBosses: StateFlow<Boolean> = scanningBossesFlow
     val scanningGear: StateFlow<Boolean> = scanningGearFlow
 
-    val battle: StateFlow<BattleSnapshot> = EngineBridge.battle
+    val battle: StateFlow<BattleSnapshot> = EngineRuntime.bridge.battle
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BattleSnapshot())
-    val mainLog: StateFlow<List<String>> = EngineBridge.logs
+    val mainLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
         .map { rows ->
             rows
                 .filter { it.first == LogChannel.Main || it.first == LogChannel.Friend }
@@ -73,7 +72,7 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
                 .takeLast(80)
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val bossLog: StateFlow<List<String>> = EngineBridge.logs
+    val bossLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
         .map { rows ->
             rows
                 .filter { it.first == LogChannel.Battle || it.first == LogChannel.Drop }
@@ -83,25 +82,25 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
                 .takeLast(80)
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val workLog: StateFlow<List<String>> = EngineBridge.logs
+    val workLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
         .map { rows -> rows.filter { it.first == LogChannel.Work }.map { it.second }.takeLast(40) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val mutagenLog: StateFlow<List<String>> = EngineBridge.logs
+    val mutagenLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
         .map { rows -> rows.filter { it.first == LogChannel.Mutagen }.map { it.second }.takeLast(40) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val gearLog: StateFlow<List<String>> = EngineBridge.logs
+    val gearLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
         .map { rows -> rows.filter { it.first == LogChannel.Gear }.map { it.second }.takeLast(40) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val diceLog: StateFlow<List<String>> = EngineBridge.logs
+    val diceLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
         .map { rows -> rows.filter { it.first == LogChannel.Dice }.map { it.second }.takeLast(40) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val pvpLog: StateFlow<List<String>> = EngineBridge.logs
+    val pvpLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
         .map { rows -> rows.filter { it.first == LogChannel.Pvp }.map { it.second }.takeLast(40) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val sessionDrops: StateFlow<List<String>> = EngineBridge.sessionDrops
+    val sessionDrops: StateFlow<List<String>> = EngineRuntime.bridge.sessionDrops
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val player: StateFlow<PlayerCard> = PlayerBoard.card
-    val engineRunning: StateFlow<Boolean> = EngineBridge.engineRunning
+    val player: StateFlow<PlayerCard> = EngineRuntime.player.card
+    val engineRunning: StateFlow<Boolean> = EngineRuntime.bridge.engineRunning
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val toast: StateFlow<String?> = toastFlow
 
@@ -136,7 +135,7 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             var wasRunning = false
             while (isActive) {
-                val running = EngineBridge.engineRunning.value
+                val running = EngineRuntime.bridge.engineRunning.value
                 if (running || wasRunning) {
                     if (store.refreshProgress()) {
                         _uiState.update { it.copy(floors = groupBosses(store.rows)) }
@@ -315,18 +314,18 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
         try {
             val token = BotEngine.freshToken(app)
             if (token.isBlank()) {
-                if (PlayerBoard.card.value.level == null) {
-                    PlayerBoard.publish(PlayerCard(message = "Нет сессии Telegram"))
+                if (EngineRuntime.player.card.value.level == null) {
+                    EngineRuntime.player.publish(PlayerCard(message = "Нет сессии Telegram"))
                 }
                 return
             }
             val me = GameApi(token, { BotEngine.renewToken(app) }, { false }).obj("GET", "/api/me")
             parseStatProgressFromMe(me)?.let { store.writeStatProgress(it) }
-            PlayerBoard.publish(readPlayer(me))
+            EngineRuntime.player.publish(readPlayer(me))
         } catch (_: Exception) {
-            val known = PlayerBoard.card.value
+            val known = EngineRuntime.player.card.value
             if (known.level == null && known.gold == null) {
-                PlayerBoard.publish(PlayerCard(message = "Не прочитал персонажа"))
+                EngineRuntime.player.publish(PlayerCard(message = "Не прочитал персонажа"))
             }
         }
     }
@@ -435,17 +434,17 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
         reload()
         if (queueCount == 0) {
             val text = "Сначала включи «В очереди» у босса и нажми Сохранить"
-            EngineBridge.postLog(LogChannel.Main, text)
+            EngineRuntime.bridge.postLog(LogChannel.Main, text)
             toastFlow.value = text
             return
         }
         if (!hasGameAuthSetup(getApplication<Application>().filesDir)) {
             val text = "В Настройках укажи Telegram (api_id, api_hash) или вставь ключ игры"
-            EngineBridge.postLog(LogChannel.Main, text)
+            EngineRuntime.bridge.postLog(LogChannel.Main, text)
             toastFlow.value = text
             return
         }
-        EngineBridge.postLog(LogChannel.Main, "Старт… Оставь приложение на экране, если Telegram попросит код")
+        EngineRuntime.bridge.postLog(LogChannel.Main, "Старт… Оставь приложение на экране, если Telegram попросит код")
         BotService.start(getApplication())
         toastFlow.value = "Служба запущена — смотри журнал ниже"
     }

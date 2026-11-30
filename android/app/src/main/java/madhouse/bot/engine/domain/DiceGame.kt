@@ -1,15 +1,11 @@
 package madhouse.bot.engine.domain
 
-import madhouse.bot.engine.network.op
-import madhouse.bot.engine.network.obj
-
-import madhouse.bot.engine.network.ApiError
-import madhouse.bot.engine.network.Stopped
-
-import madhouse.bot.engine.network.GameApi
-
 import madhouse.bot.data.DiceSettings
 import madhouse.bot.data.JsonFiles
+import madhouse.bot.engine.network.ApiError
+import madhouse.bot.engine.network.GameApi
+import madhouse.bot.engine.network.Stopped
+import madhouse.bot.engine.network.op
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -48,11 +44,14 @@ fun runDice(
     var hub = fetchDice(api)
     val priorities = settings.priorityCombos
     val knownCombos = rewardCombos(hub)
-    resumeActiveDice(api, hub, priorities, knownCombos, delayMin, delayMax, stopped)?.let { hub = it }
+    resumeActiveDice(api, hub, priorities, knownCombos, delayMin, delayMax, stopped)?.let {
+        hub = it
+    }
     if (settings.freePlay) {
         while (freeAvailable(hub)) {
             if (stopped()) throw Stopped()
-            val round = playDiceRound(api, priorities, knownCombos, delayMin, delayMax, stopped) ?: break
+            val round =
+                playDiceRound(api, priorities, knownCombos, delayMin, delayMax, stopped) ?: break
             hub = round.hub ?: break
             if (!round.collected) break
             diceThrottle(delayMin, delayMax, stopped)
@@ -62,7 +61,15 @@ fun runDice(
         while (readDicePaidCount(configFile) > 0) {
             if (stopped()) throw Stopped()
             hub = fetchDice(api)
-            resumeActiveDice(api, hub, priorities, knownCombos, delayMin, delayMax, stopped)?.let { hub = it }
+            resumeActiveDice(
+                api,
+                hub,
+                priorities,
+                knownCombos,
+                delayMin,
+                delayMax,
+                stopped
+            )?.let { hub = it }
             if (freeAvailable(hub)) {
                 logDice("Кости: есть бесплатная игра — платные по счётчику не тратим")
                 break
@@ -71,7 +78,8 @@ fun runDice(
                 logDice("Кости: платный старт недоступен")
                 break
             }
-            val round = playDiceRound(api, priorities, knownCombos, delayMin, delayMax, stopped) ?: break
+            val round =
+                playDiceRound(api, priorities, knownCombos, delayMin, delayMax, stopped) ?: break
             hub = round.hub ?: break
             if (!round.collected) break
             val left = decrementDicePaidCount(configFile)
@@ -158,8 +166,7 @@ private fun activeGame(hub: JSONObject): JSONObject? {
 private fun looksLikeDiceGame(node: JSONObject): Boolean {
     if (node.optString("gameId").isNotBlank()) return true
     val status = node.optString("status").lowercase()
-    if (status == "active" || status == "inprogress" || status == "in_progress") return true
-    return (node.optJSONArray("dice")?.length() ?: 0) > 0
+    return status == "active" || status == "inprogress" || status == "in_progress" || (node.optJSONArray("dice")?.length() ?: 0) > 0
 }
 
 private fun gameFromPayload(payload: Any?): JSONObject? {
@@ -220,7 +227,15 @@ private fun playDiceRound(
             val active = activeGame(hub) ?: gameFromPayload(error.payload)
             if (active != null) {
                 logDice("Кости: 409 — продолжаю активную игру")
-                return finishDiceGame(api, active, priorities, knownCombos, delayMin, delayMax, stopped)
+                return finishDiceGame(
+                    api,
+                    active,
+                    priorities,
+                    knownCombos,
+                    delayMin,
+                    delayMax,
+                    stopped
+                )
             }
         }
         logDice("Кости: не начал — $error")
@@ -235,7 +250,15 @@ private fun playDiceRound(
         if (isActiveGameError(started)) {
             hub = fetchDice(api)
             activeGame(hub)?.let { active ->
-                return finishDiceGame(api, active, priorities, knownCombos, delayMin, delayMax, stopped)
+                return finishDiceGame(
+                    api,
+                    active,
+                    priorities,
+                    knownCombos,
+                    delayMin,
+                    delayMax,
+                    stopped
+                )
             }
         }
         logDice("Кости: ${started.optString("error")}")

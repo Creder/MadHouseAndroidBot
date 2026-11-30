@@ -5,11 +5,11 @@ import madhouse.bot.auth.TelegramAuth
 import madhouse.bot.auth.readToken
 import madhouse.bot.auth.tokenFile
 import madhouse.bot.engine.loop.BossRunner
-import madhouse.bot.engine.EngineRuntime
 import madhouse.bot.engine.network.tokenFresh
 
 object BotEngine {
-    @Volatile private var runner: BossRunner? = null
+    @Volatile
+    private var runner: BossRunner? = null
     private var thread: Thread? = null
 
     fun start(context: Context) {
@@ -19,28 +19,34 @@ object BotEngine {
         runner = worker
         val work = Thread({
             EngineRuntime.onEngineStarting()
-            EngineBridge.postLog("Main", "Служба запущена, проверяю ключ…")
+            EngineRuntime.bridge.postLog("Main", "Служба запущена, проверяю ключ…")
             try {
                 val token = resolveToken(app)
                 if (token.isBlank()) {
-                    EngineBridge.postLog(
+                    EngineRuntime.bridge.postLog(
                         "Main",
                         "Нет входа в игру. Открой Настройки: укажи Telegram (api_id, api_hash) или вставь ключ. " +
-                            "Держи приложение на экране, если Telegram попросит код.",
+                                "Держи приложение на экране, если Telegram попросит код.",
                     )
-                    EngineBridge.postRunning(false)
+                    EngineRuntime.bridge.postRunning(false)
                     return@Thread
                 }
-                EngineBridge.postLog("Main", "Ключ есть, стартую движок…")
+                EngineRuntime.bridge.postLog("Main", "Ключ есть, стартую движок…")
                 worker.run(token)
             } catch (error: Throwable) {
-                EngineBridge.postLog("Main", "Сбой запуска: ${error.message ?: error.javaClass.simpleName}")
-                EngineBridge.postRunning(false)
+                EngineRuntime.bridge.postLog(
+                    "Main",
+                    "Сбой запуска: ${error.message ?: error.javaClass.simpleName}"
+                )
+                EngineRuntime.bridge.postRunning(false)
             }
         }, "madhouse-kotlin")
         work.uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { _, error ->
-            EngineBridge.postLog("Main", "Поток упал: ${error.message ?: error.javaClass.simpleName}")
-            EngineBridge.postRunning(false)
+            EngineRuntime.bridge.postLog(
+                "Main",
+                "Поток упал: ${error.message ?: error.javaClass.simpleName}"
+            )
+            EngineRuntime.bridge.postRunning(false)
         }
         thread = work
         work.start()
@@ -61,7 +67,7 @@ object BotEngine {
     fun freshToken(context: Context): String = resolveToken(context)
 
     fun renewToken(context: Context): String {
-        val log = { message: String -> EngineBridge.postLog("Main", message) }
+        val log = { message: String -> EngineRuntime.bridge.postLog("Main", message) }
         return TelegramAuth.renew(context.applicationContext, log).trim()
     }
 
@@ -72,7 +78,7 @@ object BotEngine {
         val renewed = renewToken(context)
         if (renewed.isNotBlank()) return renewed
         if (saved.isNotBlank() && !saved.startsWith("paste ")) {
-            EngineBridge.postLog(
+            EngineRuntime.bridge.postLog(
                 "Main",
                 "Автовход Telegram не удался — пробую сохранённый token.txt (если 401, обнови ключ)",
             )

@@ -1,7 +1,5 @@
 package madhouse.bot.engine.domain
 
-import kotlinx.coroutines.flow.StateFlow
-import madhouse.bot.engine.EngineRuntime
 import org.json.JSONObject
 
 data class PlayerCard(
@@ -19,19 +17,6 @@ data class PlayerCard(
     val message: String? = null,
 )
 
-/** Фасад к [EngineRuntime.player]. */
-object PlayerBoard {
-    val card: StateFlow<PlayerCard> get() = EngineRuntime.player.card
-
-    fun publish(next: PlayerCard) = EngineRuntime.player.publish(next)
-
-    fun noteCombatRating(value: Long) = EngineRuntime.player.noteCombatRating(value)
-
-    fun noteFight(payload: JSONObject) = EngineRuntime.player.noteFight(payload)
-
-    fun noteLevel(level: Long) = EngineRuntime.player.noteLevel(level)
-}
-
 fun readPlayer(me: JSONObject): PlayerCard {
     val player = me.optJSONObject("player")
     val sheet = when {
@@ -46,7 +31,8 @@ fun readPlayer(me: JSONObject): PlayerCard {
     return PlayerCard(
         nickname = me.optString("nickname").ifBlank { player?.optString("nickname").orEmpty() }
             .ifBlank { me.optString("username") },
-        level = stats?.long("level") ?: exp?.long("level") ?: sheet.long("level") ?: me.long("level"),
+        level = stats?.long("level") ?: exp?.long("level") ?: sheet.long("level")
+        ?: me.long("level"),
         currentExp = exp?.long("currentExp"),
         expToNext = exp?.long("expToNextLevel"),
         energy = energy?.long("current"),
@@ -78,8 +64,7 @@ private fun statLines(stats: JSONObject?): List<Pair<String, Long>> {
 
 private fun statNumber(stats: JSONObject, key: String): Long? {
     if (!stats.has(key) || stats.isNull(key)) return null
-    val raw = stats.opt(key)
-    return when (raw) {
+    return when (val raw = stats.opt(key)) {
         is JSONObject -> raw.long("total") ?: raw.long("value")
         else -> stats.long(key)
     }

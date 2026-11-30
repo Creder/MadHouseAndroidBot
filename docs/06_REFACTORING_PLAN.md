@@ -10,9 +10,9 @@
 |---------|--------|
 | Крупные файлы UI/store | **Снято** — вкладки в `ui/tabs/*`, `BossStore` ~320 строк |
 | Парсинг `boss_clicker.json` | **Снято** — `BotConfig` / `JsonConfig` для UI и `BossRunner` |
-| Бой в UI | **Снято** — `BattleSnapshot` через `EngineRuntime` → `EngineBridge` |
+| Бой в UI | **Снято** — `BattleSnapshot` через `EngineRuntime.battlePanel` → `bridge.postBattle` |
 | State во ViewModel | **Снято** — `BossUiState` + `uiState` в Compose |
-| Глобальные `object` движка | **Снято** — состояние в `EngineRuntime`; `EngineBridge` / `PlayerBoard` / `BattleBoard` — фасады |
+| Глобальные `object` движка | **Снято** — состояние в `EngineRuntime` (`bridge`, `player`, `battlePanel`) |
 | Запись JSON | **Снято** — `JsonFiles` / репозитории |
 
 Опционально позже: JVM-модуль `:engine` (фаза 4), дальнейшее дробление `BossScreen`.

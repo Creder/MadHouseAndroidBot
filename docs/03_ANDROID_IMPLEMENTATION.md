@@ -8,7 +8,7 @@
 |------|------------|
 | UI | Jetpack Compose Material 3, `BossScreen` + `ui/tabs/*` |
 | Состояние | `BossViewModel.uiState`, `BossStore`, `StateFlow` |
-| Движок | `BotEngine` → `BossRunner`; UI-мост — `EngineRuntime` + фасады |
+| Движок | `BotEngine` → `BossRunner`; UI-мост — `EngineRuntime` (`bridge`, `player`, `battlePanel`) |
 | HTTP | OkHttp, `GameApi` (белый список `/api/...`) |
 | SignalR | `BattleHub` (OkHttp WebSocket) |
 | Telegram | `tdlib-android` → `TelegramAuth` → `GameAuth` |
@@ -25,9 +25,9 @@ madhouse.bot/
   BossViewModel.kt
   auth/       GameAuth, TelegramAuth, TelegramPromptBus
   data/       BossStore, repository/ (config, boss DB, works/gear, setup), BotConfig, JsonConfig, JsonFiles, BossModels
-  engine/           BotEngine, EngineRuntime, EngineBridge, LogChannel
+  engine/           BotEngine, EngineRuntime, LogChannel
   engine/network/   GameApi (HTTP)
-  engine/realtime/  BattleHub, BattleBoard (SignalR)
+  engine/realtime/  BattleHub (SignalR)
   engine/loop/      BossRunner
   engine/domain/    Combat, Sides, Drops, сканы, dice/pvp/stats, …
   service/          BotService
@@ -40,7 +40,7 @@ madhouse.bot/
 
 `HorizontalPager` (9 страниц), подписи как в приложении:
 
-1. Персонаж — `PlayerBoard`, статы, счётчики `stat_progress.json`
+1. Персонаж — `EngineRuntime.player`, статы, счётчики `stat_progress.json`
 2. Боссы — очередь, логи, Старт/Стоп, панель боя
 3. Работенка — `works.json`, выбор циклов
 4. Прокачка — оружие / петы (`gear.json`)
@@ -48,7 +48,7 @@ madhouse.bot/
 6. Катализаторы — муты (`mutagens` в конфиге)
 7. Кости — `dice` в конфиге
 8. PVP — `pvp` в конфиге
-9. Дроп — дропы текущей сессии (`EngineBridge.sessionDrops`)
+9. Дроп — дропы текущей сессии (`EngineRuntime.bridge.sessionDrops`)
 
 **Настройки** (импорт JSON, Telegram, ключ) — отдельный bottom sheet, не вкладка pager.
 
