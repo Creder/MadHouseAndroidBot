@@ -8,16 +8,22 @@ import madhouse.bot.auth.readTelegramFields
 import madhouse.bot.auth.readToken
 import madhouse.bot.auth.tokenFile
 import madhouse.bot.auth.writeTelegramJson
+import madhouse.bot.data.repository.BossDatabaseRepository
+import madhouse.bot.data.repository.ConfigRepository
+import madhouse.bot.data.repository.LocalJson
+import madhouse.bot.data.repository.WorksGearRepository
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
 class BossStore(private val context: Context) {
-    private val configFile = File(context.filesDir, BotConfig.FILE_NAME)
-    private val dbFile = File(context.filesDir, "boss_drops.json")
-    private val worksFile = File(context.filesDir, "works.json")
-    private val gearFile = File(context.filesDir, "gear.json")
-    private val stashFile = File(context.filesDir, "stash.json")
+    private val configRepo = ConfigRepository(context.filesDir)
+    private val bossDbRepo = BossDatabaseRepository(context.filesDir)
+    private val worksGearRepo = WorksGearRepository(context.filesDir)
+    private val dbFile get() = bossDbRepo.file
+    private val worksFile get() = worksGearRepo.worksFile
+    private val gearFile get() = worksGearRepo.gearFile
+    private val stashFile get() = worksGearRepo.stashFile
 
     var rows: List<BossRow> = emptyList()
         private set
@@ -55,8 +61,8 @@ class BossStore(private val context: Context) {
         ensureBootstrapFiles()
         loadStash()
         stashLinks = readStashLinks()
-        val config = readObject(configFile)
-        val db = readObject(dbFile)
+        val config = configRepo.read()
+        val db = bossDbRepo.read()
         if (config == null && db == null) {
             rows = emptyList()
             settings = GlobalSettings()
@@ -93,7 +99,7 @@ class BossStore(private val context: Context) {
             ) != null,
             hasToken = token.isNotBlank() && !token.startsWith("paste "),
             hasInitData = initFile.isFile && initFile.readText(Charsets.UTF_8).trim().contains("hash="),
-            hasConfig = configFile.isFile,
+            hasConfig = configRepo.file.isFile,
             hasDatabase = dbFile.isFile && (bosses?.length() ?: 0) > 0,
             bossCount = bosses?.length() ?: 0,
             canAuthenticate = hasGameAuthSetup(root),
@@ -151,27 +157,17 @@ class BossStore(private val context: Context) {
     }
 
     private fun ensureBootstrapFiles() {
-        if (!configFile.isFile) {
-            writeRoot(
-                JSONObject()
-                    .put("bosses", JSONArray())
-                    .put("work_ids", JSONArray())
-                    .put("upgrade_weapons", JSONArray())
-                    .put("upgrade_pets", JSONArray()),
-            )
-        }
-        if (!dbFile.isFile) {
-            JsonFiles.writeAtomic(dbFile, """{"bosses":[]}""")
-        }
+        configRepo.ensureBootstrap()
+        bossDbRepo.ensureBootstrap()
     }
 
     private fun telegramConfigFile(root: File): File = File(root, "telegram.json")
 
-    fun importConfigText(text: String): String? = importJsonText(configFile, "bosses", text)
+    fun importConfigText(text: String): String? = importJsonText(configRepo.file, "bosses", text)
 
     fun importDatabaseText(text: String): String? = importJsonText(dbFile, "bosses", text)
 
-    fun importConfig(uri: Uri): String? = import(uri, configFile, "bosses")
+    fun importConfig(uri: Uri): String? = import(uri, configRepo.file, "bosses")
 
     fun importDatabase(uri: Uri): String? = import(uri, dbFile, "bosses")
 
@@ -244,23 +240,17 @@ class BossStore(private val context: Context) {
 
     fun setWorkEnabled(id: Int, enabled: Boolean) {
         works = works.map { row -> if (row.id == id) row.copy(enabled = enabled) else row }
-        val root = readObject(configFile) ?: JSONObject()
-        val ids = JSONArray()
-        works.filter { it.enabled }.forEach { ids.put(it.id) }
-        root.put("work_ids", ids)
-        writeRoot(root)
+        configRepo.writeWorkIds(works.filter { it.enabled }.map { it.id })
     }
 
     fun setBefriend(value: Boolean) {
         settings = settings.copy(befriend = value)
-        val root = readObject(configFile) ?: JSONObject()
-        root.put("befriend", JsonConfig.yesNo(value))
-        writeRoot(root)
+        configRepo.setBefriend(value)
     }
 
     fun refreshGear(): Boolean {
         val file = readObject(gearFile) ?: return false
-        val fresh = readGearRows(file, pickedIds(readObject(configFile)))
+        val fresh = readGearRows(file, pickedIds(configRepo.read()))
         if (fresh == gear) return false
         gear = fresh
         return true
@@ -273,12 +263,9 @@ class BossStore(private val context: Context) {
             "pet" -> if (upgradePetCurrency == next) return else upgradePetCurrency = next
             else -> return
         }
-        val root = readObject(configFile) ?: JSONObject()
-        val key = if (kind == "weapon") "upgrade_weapon_currency" else "upgrade_pet_currency"
-        root.put(key, next)
-        writeRoot(root)
+        configRepo.writeUpgradeCurrency(kind, next)
         val file = readObject(gearFile) ?: return
-        gear = readGearRows(file, pickedIds(root))
+        gear = readGearRows(file, pickedIds(configRepo.read()))
     }
 
     fun setGearPicked(kind: String, id: Int, picked: Boolean) {
@@ -299,7 +286,7 @@ class BossStore(private val context: Context) {
 
     /** Счётчик paid_count мог изменить движок — подтянуть в UI. */
     fun refreshDicePaidCount(): Boolean {
-        val config = readObject(configFile) ?: return false
+        val config = configRepo.read() ?: return false
         val count = config.optJSONObject("dice")?.optInt("paid_count", diceSettings.paidCount)
             ?: return false
         val safe = count.coerceAtLeast(0)
@@ -309,45 +296,20 @@ class BossStore(private val context: Context) {
     }
 
     fun setDiceSettings(next: DiceSettings) {
-        diceSettings = next.copy(paidCount = next.paidCount.coerceIn(0, 999))
-        val root = readObject(configFile) ?: JSONObject()
-        root.put(
-            "dice",
-            JSONObject()
-                .put("enabled", JsonConfig.yesNo(next.enabled))
-                .put("free", JsonConfig.yesNo(next.freePlay))
-                .put("paid", JsonConfig.yesNo(next.paidPlay))
-                .put("paid_count", next.paidCount)
-                .put("priority_combos", next.priorityCombos.joinToString(",")),
-        )
-        writeRoot(root)
+        val safe = next.copy(paidCount = next.paidCount.coerceIn(0, 999))
+        diceSettings = safe
+        configRepo.writeDice(safe)
     }
 
     fun setStatUpgrades(next: StatUpgradeSettings) {
         statUpgrades = next
-        val root = readObject(configFile) ?: JSONObject()
-        root.put(
-            "character_stats",
-            JSONObject()
-                .put("madness", JsonConfig.yesNo(next.madness))
-                .put("aggression", JsonConfig.yesNo(next.aggression))
-                .put("rage", JsonConfig.yesNo(next.rage)),
-        )
-        writeRoot(root)
+        configRepo.writeStatUpgrades(next)
     }
 
     fun setPvpSettings(next: PvpSettings) {
-        pvpSettings = next.copy(maxRefreshes = next.maxRefreshes.coerceIn(0, 20))
-        val root = readObject(configFile) ?: JSONObject()
-        root.put(
-            "pvp",
-            JSONObject()
-                .put("enabled", JsonConfig.yesNo(next.enabled))
-                .put("buy_energy_pills", JsonConfig.yesNo(next.buyEnergyPills))
-                .put("buy_medkits", JsonConfig.yesNo(next.buyMedkits))
-                .put("max_refreshes", next.maxRefreshes),
-        )
-        writeRoot(root)
+        val safe = next.copy(maxRefreshes = next.maxRefreshes.coerceIn(0, 20))
+        pvpSettings = safe
+        configRepo.writePvp(safe)
     }
 
     fun setMutagens(enabled: Boolean, targets: Map<String, Int>) {
@@ -358,13 +320,7 @@ class BossStore(private val context: Context) {
         }
         mutagensEnabled = enabled
         mutagenTargets = kept
-        val root = readObject(configFile) ?: JSONObject()
-        val payload = JSONObject().put("enabled", JsonConfig.yesNo(enabled))
-        val encoded = JSONObject()
-        kept.forEach { (letter, level) -> encoded.put(letter, level) }
-        payload.put("targets", encoded)
-        root.put("mutagens", payload)
-        writeRoot(root)
+        configRepo.writeMutagens(enabled, kept)
     }
 
     fun updateBoss(id: Int, enabled: Boolean, approach: String, invite: String, stop: String) {
@@ -478,33 +434,7 @@ class BossStore(private val context: Context) {
     }
 
     private fun writeConfig() {
-        val root = readObject(configFile) ?: JSONObject()
-        val bosses = JSONArray()
-        for (row in rows) {
-            if (!row.enabled || row.name.isBlank()) continue
-            bosses.put(
-                JSONObject()
-                    .put("name", row.name)
-                    .put("stop", row.stop)
-                    .put("approach", row.approach)
-                    .put("invite", row.invite),
-            )
-        }
-        root.put("bosses", bosses)
-        root.put("accept_from", settings.acceptFrom.joinToString(", "))
-        root.put("accept_from_invite", JsonConfig.yesNo(settings.acceptFromInvite))
-        root.put("invite_wait_seconds", jsonNumber(settings.inviteWaitSeconds))
-        root.put(
-            "medkits",
-            JSONObject()
-                .put("use", JsonConfig.yesNo(settings.useMedkits))
-                .put("buy", JsonConfig.yesNo(settings.buyMedkits))
-                .put("buy_quantity", settings.buyQuantity)
-                .put("prevent_death", JsonConfig.yesNo(settings.preventDeath))
-                .put("type", settings.medkitType),
-        )
-        root.put("befriend", JsonConfig.yesNo(settings.befriend))
-        writeRoot(root)
+        configRepo.writeBossConfig(rows, settings)
     }
 
     private fun loadWorks(config: JSONObject?) {
@@ -624,20 +554,9 @@ class BossStore(private val context: Context) {
     }
 
     private fun writeGearPicks() {
-        val root = readObject(configFile) ?: JSONObject()
-        val weapons = JSONArray()
-        val pets = JSONArray()
-        for (item in gear) {
-            if (!item.picked || item.locked) continue
-            if (item.kind == "weapon") weapons.put(item.id) else pets.put(item.id)
-        }
-        root.put("upgrade_weapons", weapons)
-        root.put("upgrade_pets", pets)
-        writeRoot(root)
-    }
-
-    private fun writeRoot(root: JSONObject) {
-        JsonFiles.writeJson(configFile, root, unescapeUnicode = true)
+        val weapons = gear.filter { it.kind == "weapon" && it.picked && !it.locked }.map { it.id }
+        val pets = gear.filter { it.kind == "pet" && it.picked && !it.locked }.map { it.id }
+        configRepo.writeGearPicks(weapons, pets)
     }
 
     private fun readConfigured(config: JSONObject?): List<ConfigBoss> {
@@ -832,14 +751,7 @@ class BossStore(private val context: Context) {
         return links
     }
 
-    private fun readObject(file: File): JSONObject? {
-        if (!file.isFile) return null
-        return try {
-            JSONObject(file.readText(Charsets.UTF_8))
-        } catch (_: Exception) {
-            null
-        }
-    }
+    private fun readObject(file: File): JSONObject? = LocalJson.read(file)
 }
 
 private data class ConfigBoss(
@@ -881,6 +793,4 @@ private fun normalizeInvite(value: Any?): String = when (value) {
     else -> "none"
 }
 
-private fun jsonNumber(value: Double): Number =
-    if (value % 1.0 == 0.0) value.toInt() else value
 

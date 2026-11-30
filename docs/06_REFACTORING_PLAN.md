@@ -45,6 +45,7 @@
 ## Фаза 2 — Нарезка файлов
 
 - **BossStore** → `ConfigRepository`, `BossDatabaseRepository`, `WorksGearRepository`, тонкий `BossStore`.
+- **2.1 начато:** `data/repository/*`; запись конфига и пути к JSON вынесены; merge/load пока в `BossStore`.
 - **UI** → `ui/tabs/*`, `ui/SettingsSheet.kt`, короткий `BossScreen`.
 - **2.2 сделано:** все вкладки в `ui/tabs/*`, боссы в `ui/boss/*`, `BossScreen` только координатор; `SideScreens.kt` удалён.
 - **BossViewModel** → один `BossUiState` или Flow из store; сканы в use-case.
