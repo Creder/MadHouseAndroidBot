@@ -1,5 +1,6 @@
 package madhouse.bot.engine.game
 
+import madhouse.bot.data.Settings
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -410,30 +411,3 @@ private fun sendInvites(api: GameApi, battleId: String, mode: String): Boolean {
     }
 }
 
-data class Settings(
-    val bosses: List<BossPick>,
-    val delayMin: Long,
-    val delayMax: Long,
-    val pollMs: Long,
-    val inviteWaitMs: Long,
-    val acceptFrom: List<String>,
-    val acceptFromInvite: Boolean,
-    val useMedkits: Boolean,
-    val buyMedkits: Boolean,
-    val buyQuantity: Int,
-    val preventDeath: Boolean,
-    val medkitType: String,
-    val workIds: List<Int>,
-    val weapons: List<Int>,
-    val pets: List<Int>,
-    val weaponCurrency: String,
-    val petCurrency: String,
-    val mutagens: Boolean,
-    val mutagenTargets: Map<String, Int>,
-    val befriend: Boolean,
-    val dice: madhouse.bot.data.DiceSettings = madhouse.bot.data.DiceSettings(),
-    val statUpgrades: madhouse.bot.data.StatUpgradeSettings = madhouse.bot.data.StatUpgradeSettings(),
-    val pvp: madhouse.bot.data.PvpSettings = madhouse.bot.data.PvpSettings(),
-)
-
-data class BossPick(val name: String, val stop: String, val approach: String, val invite: String)

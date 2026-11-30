@@ -1,0 +1,156 @@
+package madhouse.bot.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.nio.charset.StandardCharsets
+
+object JsonConfig {
+    fun readRoot(file: File): JSONObject =
+        if (!file.isFile) JSONObject() else JSONObject(file.readText(StandardCharsets.UTF_8))
+
+    fun parseEngineSettings(root: JSONObject): Settings {
+        val bosses = mutableListOf<BossPick>()
+        val rows = root.optJSONArray("bosses") ?: JSONArray()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val name = row.optString("name")
+            if (name.isBlank()) continue
+            bosses.add(
+                BossPick(
+                    name = name,
+                    stop = row.optString("stop", "never"),
+                    approach = row.optString("approach", "invites"),
+                    invite = row.optString("invite", "none"),
+                ),
+            )
+        }
+        val delay = root.optJSONArray("extra_delay_ms")
+        val min = delay?.optLong(0) ?: 0L
+        val max = delay?.optLong(1) ?: min
+        val med = root.optJSONObject("medkits") ?: JSONObject()
+        val mut = root.optJSONObject("mutagens") ?: JSONObject()
+        val diceRaw = root.optJSONObject("dice") ?: JSONObject()
+        val diceCombos = diceRaw.optString("priority_combos").split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        val statsRaw = root.optJSONObject("character_stats") ?: JSONObject()
+        val pvpRaw = root.optJSONObject("pvp") ?: JSONObject()
+        val targets = mutableMapOf<String, Int>()
+        val rawTargets = mut.optJSONObject("targets")
+        if (rawTargets != null) {
+            val keys = rawTargets.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                jsonInt(rawTargets, key)?.let { targets[key] = it }
+            }
+        }
+        return Settings(
+            bosses = bosses,
+            delayMin = min,
+            delayMax = max,
+            pollMs = ((root.optDouble("invite_poll_seconds", 3.0) * 1000).toLong()).coerceAtLeast(1000),
+            inviteWaitMs = (root.optDouble("invite_wait_seconds", 10.0) * 1000).toLong(),
+            acceptFrom = parseUsernames(root.opt("accept_from")),
+            acceptFromInvite = yesFlag(root.opt("accept_from_invite")),
+            useMedkits = yesFlag(med.opt("use"), default = true),
+            buyMedkits = yesFlag(med.opt("buy"), default = true),
+            buyQuantity = med.optInt("buy_quantity", 100),
+            preventDeath = yesFlag(med.opt("prevent_death"), default = true),
+            medkitType = med.optString("type", "heal_10").ifBlank { "heal_10" },
+            workIds = intList(root.optJSONArray("work_ids")),
+            weapons = intList(root.optJSONArray("upgrade_weapons")),
+            pets = intList(root.optJSONArray("upgrade_pets")),
+            weaponCurrency = normalizeUpgradeCurrency(root.optString("upgrade_weapon_currency")),
+            petCurrency = normalizeUpgradeCurrency(root.optString("upgrade_pet_currency")),
+            mutagens = yesFlag(mut.opt("enabled")),
+            mutagenTargets = targets,
+            befriend = yesFlag(root.opt("befriend"), default = true),
+            dice = parseDiceSettings(root),
+            statUpgrades = parseStatUpgrades(root),
+            pvp = parsePvpSettings(root),
+        )
+    }
+
+    fun parseGlobalSettings(root: JSONObject): GlobalSettings {
+        val medkits = root.optJSONObject("medkits")
+        val wait = root.optDouble("invite_wait_seconds", 10.0)
+        return GlobalSettings(
+            inviteWaitSeconds = if (wait.isFinite() && wait >= 0) wait else 10.0,
+            acceptFrom = parseUsernames(root.opt("accept_from")),
+            acceptFromInvite = yesFlag(root.opt("accept_from_invite")),
+            useMedkits = medkits?.let { yesFlag(it.opt("use"), default = true) } ?: true,
+            preventDeath = medkits?.let { yesFlag(it.opt("prevent_death"), default = true) } ?: true,
+            buyMedkits = medkits?.let { yesFlag(it.opt("buy"), default = true) } ?: true,
+            buyQuantity = (medkits?.optInt("buy_quantity", 100) ?: 100).coerceIn(1, 100),
+            medkitType = when (medkits?.optString("type")) {
+                "heal_full" -> "heal_full"
+                else -> "heal_10"
+            },
+            befriend = yesFlag(root.opt("befriend"), default = true),
+        )
+    }
+
+    fun parseDiceSettings(root: JSONObject): DiceSettings {
+        val dice = root.optJSONObject("dice")
+        val combos = dice?.optString("priority_combos").orEmpty()
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        return DiceSettings(
+            enabled = yesFlag(dice?.opt("enabled")),
+            freePlay = yesFlag(dice?.opt("free"), default = true),
+            paidPlay = yesFlag(dice?.opt("paid")),
+            paidCount = dice?.optInt("paid_count", 0)?.coerceAtLeast(0) ?: 0,
+            priorityCombos = combos.ifEmpty { defaultDiceCombos.toSet() },
+        )
+    }
+
+    fun parseStatUpgrades(root: JSONObject): StatUpgradeSettings {
+        val stats = root.optJSONObject("character_stats")
+        return StatUpgradeSettings(
+            madness = yesFlag(stats?.opt("madness"), default = true),
+            aggression = yesFlag(stats?.opt("aggression"), default = true),
+            rage = yesFlag(stats?.opt("rage")),
+        )
+    }
+
+    fun parsePvpSettings(root: JSONObject): PvpSettings {
+        val pvp = root.optJSONObject("pvp")
+        return PvpSettings(
+            enabled = yesFlag(pvp?.opt("enabled")),
+            buyEnergyPills = yesFlag(pvp?.opt("buy_energy_pills"), default = true),
+            buyMedkits = yesFlag(pvp?.opt("buy_medkits"), default = true),
+            maxRefreshes = pvp?.optInt("max_refreshes", 5)?.coerceAtLeast(0) ?: 5,
+        )
+    }
+
+    fun yesFlag(value: Any?, default: Boolean = false): Boolean = when (value) {
+        is Boolean -> value
+        is String -> {
+            val v = value.trim()
+            v.equals("yes", ignoreCase = true) || v.equals("true", ignoreCase = true)
+        }
+        else -> default
+    }
+
+    fun yesNo(value: Boolean): String = if (value) "yes" else "no"
+
+    fun intList(array: JSONArray?): List<Int> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { array.optInt(it).takeIf { id -> id > 0 } }
+    }
+
+    private fun jsonInt(obj: JSONObject, key: String): Int? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        return when (val raw = obj.opt(key)) {
+            is Int -> raw
+            is Long -> raw.toInt()
+            is Double -> raw.toInt()
+            is String -> raw.toIntOrNull()
+            else -> null
+        }
+    }
+}

@@ -25,11 +25,12 @@
 
 ## Фаза 1 — Высокий ROI (сначала)
 
-### 1.1 Единый конфиг
+### 1.1 Единый конфиг — **сделано**
 
-- `BotConfig` + `JsonConfig.kt` — один парсер/писатель `boss_clicker.json`.
-- `BossRunner` читает `BotConfig.load(filesDir)`, не свой `readSettings()`.
-- `BossStore` использует те же функции для UI-полей.
+- `data/BotConfig.kt`, `data/JsonConfig.kt` — общий разбор `boss_clicker.json` (`Settings`, `GlobalSettings`, dice/stats/pvp).
+- `BossRunner.loadSettings()` → `BotConfig.loadOrEmpty(filesDir).engineSettings()`.
+- `BossStore` → `JsonConfig.parseGlobalSettings` / `parseDiceSettings` / … при `reload()`.
+- Запись JSON в store по-прежнему read-modify-write; **1.3** — общий atomic write.
 
 ### 1.2 Бой без round-trip строки
 

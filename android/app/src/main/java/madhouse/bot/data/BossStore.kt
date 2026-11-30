@@ -13,7 +13,7 @@ import org.json.JSONObject
 import java.io.File
 
 class BossStore(private val context: Context) {
-    private val configFile = File(context.filesDir, "boss_clicker.json")
+    private val configFile = File(context.filesDir, BotConfig.FILE_NAME)
     private val dbFile = File(context.filesDir, "boss_drops.json")
     private val worksFile = File(context.filesDir, "works.json")
     private val gearFile = File(context.filesDir, "gear.json")
@@ -68,7 +68,7 @@ class BossStore(private val context: Context) {
             message = "База пуста — импортируй boss_drops.json в Настройках или отсканируй боссов после импорта."
             return
         }
-        settings = config?.let(::readSettings) ?: GlobalSettings()
+        settings = config?.let(JsonConfig::parseGlobalSettings) ?: GlobalSettings()
         rows = merge(db, config)
         loadWorks(config)
         loadMutagens(config)
@@ -255,7 +255,7 @@ class BossStore(private val context: Context) {
     fun setBefriend(value: Boolean) {
         settings = settings.copy(befriend = value)
         val root = readObject(configFile) ?: JSONObject()
-        root.put("befriend", yesNo(value))
+        root.put("befriend", JsonConfig.yesNo(value))
         writeRoot(root)
     }
 
@@ -315,9 +315,9 @@ class BossStore(private val context: Context) {
         root.put(
             "dice",
             JSONObject()
-                .put("enabled", yesNo(next.enabled))
-                .put("free", yesNo(next.freePlay))
-                .put("paid", yesNo(next.paidPlay))
+                .put("enabled", JsonConfig.yesNo(next.enabled))
+                .put("free", JsonConfig.yesNo(next.freePlay))
+                .put("paid", JsonConfig.yesNo(next.paidPlay))
                 .put("paid_count", next.paidCount)
                 .put("priority_combos", next.priorityCombos.joinToString(",")),
         )
@@ -330,9 +330,9 @@ class BossStore(private val context: Context) {
         root.put(
             "character_stats",
             JSONObject()
-                .put("madness", yesNo(next.madness))
-                .put("aggression", yesNo(next.aggression))
-                .put("rage", yesNo(next.rage)),
+                .put("madness", JsonConfig.yesNo(next.madness))
+                .put("aggression", JsonConfig.yesNo(next.aggression))
+                .put("rage", JsonConfig.yesNo(next.rage)),
         )
         writeRoot(root)
     }
@@ -343,9 +343,9 @@ class BossStore(private val context: Context) {
         root.put(
             "pvp",
             JSONObject()
-                .put("enabled", yesNo(next.enabled))
-                .put("buy_energy_pills", yesNo(next.buyEnergyPills))
-                .put("buy_medkits", yesNo(next.buyMedkits))
+                .put("enabled", JsonConfig.yesNo(next.enabled))
+                .put("buy_energy_pills", JsonConfig.yesNo(next.buyEnergyPills))
+                .put("buy_medkits", JsonConfig.yesNo(next.buyMedkits))
                 .put("max_refreshes", next.maxRefreshes),
         )
         writeRoot(root)
@@ -360,7 +360,7 @@ class BossStore(private val context: Context) {
         mutagensEnabled = enabled
         mutagenTargets = kept
         val root = readObject(configFile) ?: JSONObject()
-        val payload = JSONObject().put("enabled", yesNo(enabled))
+        val payload = JSONObject().put("enabled", JsonConfig.yesNo(enabled))
         val encoded = JSONObject()
         kept.forEach { (letter, level) -> encoded.put(letter, level) }
         payload.put("targets", encoded)
@@ -493,38 +493,19 @@ class BossStore(private val context: Context) {
         }
         root.put("bosses", bosses)
         root.put("accept_from", settings.acceptFrom.joinToString(", "))
-        root.put("accept_from_invite", yesNo(settings.acceptFromInvite))
+        root.put("accept_from_invite", JsonConfig.yesNo(settings.acceptFromInvite))
         root.put("invite_wait_seconds", jsonNumber(settings.inviteWaitSeconds))
         root.put(
             "medkits",
             JSONObject()
-                .put("use", yesNo(settings.useMedkits))
-                .put("buy", yesNo(settings.buyMedkits))
+                .put("use", JsonConfig.yesNo(settings.useMedkits))
+                .put("buy", JsonConfig.yesNo(settings.buyMedkits))
                 .put("buy_quantity", settings.buyQuantity)
-                .put("prevent_death", yesNo(settings.preventDeath))
+                .put("prevent_death", JsonConfig.yesNo(settings.preventDeath))
                 .put("type", settings.medkitType),
         )
-        root.put("befriend", yesNo(settings.befriend))
+        root.put("befriend", JsonConfig.yesNo(settings.befriend))
         writeRoot(root)
-    }
-
-    private fun readSettings(config: JSONObject): GlobalSettings {
-        val medkits = config.optJSONObject("medkits")
-        val wait = config.optDouble("invite_wait_seconds", 10.0)
-        return GlobalSettings(
-            inviteWaitSeconds = if (wait.isFinite() && wait >= 0) wait else 10.0,
-            acceptFrom = parseUsernames(config.opt("accept_from")),
-            acceptFromInvite = yes(config.opt("accept_from_invite")),
-            useMedkits = medkits?.let { yes(it.opt("use"), default = true) } ?: true,
-            preventDeath = medkits?.let { yes(it.opt("prevent_death"), default = true) } ?: true,
-            buyMedkits = medkits?.let { yes(it.opt("buy"), default = true) } ?: true,
-            buyQuantity = (medkits?.optInt("buy_quantity", 100) ?: 100).coerceIn(1, 100),
-            medkitType = when (medkits?.optString("type")) {
-                "heal_full" -> "heal_full"
-                else -> "heal_10"
-            },
-            befriend = yes(config.opt("befriend"), default = true),
-        )
     }
 
     private fun loadWorks(config: JSONObject?) {
@@ -571,7 +552,7 @@ class BossStore(private val context: Context) {
 
     private fun loadMutagens(config: JSONObject?) {
         val raw = config?.optJSONObject("mutagens")
-        mutagensEnabled = raw?.let { yes(it.opt("enabled")) } ?: false
+        mutagensEnabled = raw?.let { JsonConfig.yesFlag(it.opt("enabled")) } ?: false
         val targets = linkedMapOf<String, Int>()
         val encoded = raw?.optJSONObject("targets")
         if (encoded != null) {
@@ -790,32 +771,10 @@ class BossStore(private val context: Context) {
     }
 
     private fun loadSideActivities(config: JSONObject?) {
-        val dice = config?.optJSONObject("dice")
-        val combos = dice?.optString("priority_combos").orEmpty()
-            .split(",")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .toSet()
-        diceSettings = DiceSettings(
-            enabled = yes(dice?.opt("enabled")),
-            freePlay = yes(dice?.opt("free"), default = true),
-            paidPlay = yes(dice?.opt("paid")),
-            paidCount = dice?.optInt("paid_count", 0)?.coerceAtLeast(0) ?: 0,
-            priorityCombos = combos.ifEmpty { defaultDiceCombos.toSet() },
-        )
-        val stats = config?.optJSONObject("character_stats")
-        statUpgrades = StatUpgradeSettings(
-            madness = yes(stats?.opt("madness"), default = true),
-            aggression = yes(stats?.opt("aggression"), default = true),
-            rage = yes(stats?.opt("rage")),
-        )
-        val pvp = config?.optJSONObject("pvp")
-        pvpSettings = PvpSettings(
-            enabled = yes(pvp?.opt("enabled")),
-            buyEnergyPills = yes(pvp?.opt("buy_energy_pills"), default = true),
-            buyMedkits = yes(pvp?.opt("buy_medkits"), default = true),
-            maxRefreshes = pvp?.optInt("max_refreshes", 5)?.coerceAtLeast(0) ?: 5,
-        )
+        val root = config ?: JSONObject()
+        diceSettings = JsonConfig.parseDiceSettings(root)
+        statUpgrades = JsonConfig.parseStatUpgrades(root)
+        pvpSettings = JsonConfig.parsePvpSettings(root)
     }
 
     private fun readStatProgress(): StatUpgradeProgress {
@@ -923,14 +882,6 @@ private fun normalizeInvite(value: Any?): String = when (value) {
     }
     else -> "none"
 }
-
-private fun yes(value: Any?, default: Boolean = false): Boolean = when (value) {
-    is Boolean -> value
-    is String -> value.trim().equals("yes", ignoreCase = true)
-    else -> default
-}
-
-private fun yesNo(value: Boolean): String = if (value) "yes" else "no"
 
 private fun jsonNumber(value: Double): Number =
     if (value % 1.0 == 0.0) value.toInt() else value

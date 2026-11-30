@@ -1,10 +1,9 @@
 package madhouse.bot.engine.game
 
 import android.content.Context
-import madhouse.bot.data.DiceSettings
-import madhouse.bot.data.PvpSettings
-import madhouse.bot.data.StatUpgradeSettings
-import madhouse.bot.data.normalizeUpgradeCurrency
+import madhouse.bot.data.BotConfig
+import madhouse.bot.data.BossPick
+import madhouse.bot.data.Settings
 import madhouse.bot.engine.BotEngine
 import madhouse.bot.engine.EngineBridge
 import org.json.JSONArray
@@ -48,7 +47,7 @@ class BossRunner(private val context: Context) {
                     pullStatistics(api, db)
                     booted = true
                 }
-                val settings = readSettings()
+                val settings = loadSettings()
                 ensureDailyCharacterStats(
                     api,
                     settings.statUpgrades,
@@ -60,7 +59,7 @@ class BossRunner(private val context: Context) {
                 ensureDailyDice(
                     api,
                     settings.dice,
-                    File(files, "boss_clicker.json"),
+                    File(files, BotConfig.FILE_NAME),
                     settings.delayMin,
                     settings.delayMax,
                     stopped,
@@ -206,10 +205,10 @@ class BossRunner(private val context: Context) {
                 } else {
                     flags?.invite ?: "none"
                 }
-                val settingsNow = readSettings()
+                val settingsNow = loadSettings()
                 val outcome = fight(
                     api, db, hub, battleId, bossId, playerId, invite,
-                    settingsNow.delayMin, settingsNow.delayMax, medkits, damage, ::readSettings, stopped,
+                    settingsNow.delayMin, settingsNow.delayMax, medkits, damage, ::loadSettings, stopped,
                 )
                 logBattle(outcome)
                 pullBoss(api, db, bossId)
@@ -258,7 +257,7 @@ class BossRunner(private val context: Context) {
 
     private fun pauseAfterFault() {
         val wait = try {
-            readSettings().pollMs
+            loadSettings().pollMs
         } catch (_: Exception) {
             3000L
         }
@@ -283,86 +282,7 @@ class BossRunner(private val context: Context) {
 
     private fun renew(): String = BotEngine.renewToken(context)
 
-    private fun readSettings(): Settings {
-        val file = File(context.filesDir, "boss_clicker.json")
-        val root = if (file.isFile) JSONObject(file.readText()) else JSONObject()
-        val bosses = mutableListOf<BossPick>()
-        val rows = root.optJSONArray("bosses") ?: JSONArray()
-        for (i in 0 until rows.length()) {
-            val row = rows.optJSONObject(i) ?: continue
-            val name = row.optString("name")
-            if (name.isBlank()) continue
-            bosses.add(
-                BossPick(
-                    name = name,
-                    stop = row.optString("stop", "never"),
-                    approach = row.optString("approach", "invites"),
-                    invite = row.optString("invite", "none"),
-                ),
-            )
-        }
-        val delay = root.optJSONArray("extra_delay_ms")
-        val min = delay?.optLong(0) ?: 0L
-        val max = delay?.optLong(1) ?: min
-        val med = root.optJSONObject("medkits") ?: JSONObject()
-        val mut = root.optJSONObject("mutagens") ?: JSONObject()
-        val diceRaw = root.optJSONObject("dice") ?: JSONObject()
-        val diceCombos = diceRaw.optString("priority_combos").split(",")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .toSet()
-        val statsRaw = root.optJSONObject("character_stats") ?: JSONObject()
-        val pvpRaw = root.optJSONObject("pvp") ?: JSONObject()
-        val targets = mutableMapOf<String, Int>()
-        val rawTargets = mut.optJSONObject("targets")
-        if (rawTargets != null) {
-            val keys = rawTargets.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                rawTargets.n(key)?.let { targets[key] = it }
-            }
-        }
-        return Settings(
-            bosses = bosses,
-            delayMin = min,
-            delayMax = max,
-            pollMs = ((root.optDouble("invite_poll_seconds", 3.0) * 1000).toLong()).coerceAtLeast(1000),
-            inviteWaitMs = (root.optDouble("invite_wait_seconds", 10.0) * 1000).toLong(),
-            acceptFrom = root.optString("accept_from").split(',').map { it.trim() }.filter { it.isNotEmpty() },
-            acceptFromInvite = yes(root.optString("accept_from_invite")),
-            useMedkits = yes(med.optString("use", "yes")),
-            buyMedkits = yes(med.optString("buy", "yes")),
-            buyQuantity = med.optInt("buy_quantity", 100),
-            preventDeath = yes(med.optString("prevent_death", "yes")),
-            medkitType = med.optString("type", "heal_10").ifBlank { "heal_10" },
-            workIds = ints(root.optJSONArray("work_ids")),
-            weapons = ints(root.optJSONArray("upgrade_weapons")),
-            pets = ints(root.optJSONArray("upgrade_pets")),
-            weaponCurrency = normalizeUpgradeCurrency(root.optString("upgrade_weapon_currency")),
-            petCurrency = normalizeUpgradeCurrency(root.optString("upgrade_pet_currency")),
-            mutagens = yes(mut.optString("enabled")),
-            mutagenTargets = targets,
-            befriend = yes(root.optString("befriend", "yes")),
-            dice = DiceSettings(
-                enabled = yes(diceRaw.optString("enabled")),
-                freePlay = yes(diceRaw.optString("free", "yes")),
-                paidPlay = yes(diceRaw.optString("paid")),
-                paidCount = diceRaw.optInt("paid_count", 0).coerceAtLeast(0),
-                priorityCombos = diceCombos.ifEmpty { madhouse.bot.data.defaultDiceCombos.toSet() },
-            ),
-            statUpgrades = StatUpgradeSettings(
-                madness = yes(statsRaw.optString("madness", "yes")),
-                aggression = yes(statsRaw.optString("aggression", "yes")),
-                rage = yes(statsRaw.optString("rage")),
-            ),
-            pvp = PvpSettings(
-                enabled = yes(pvpRaw.optString("enabled")),
-                buyEnergyPills = yes(pvpRaw.optString("buy_energy_pills", "yes")),
-                buyMedkits = yes(pvpRaw.optString("buy_medkits", "yes")),
-                maxRefreshes = pvpRaw.optInt("max_refreshes", 5).coerceAtLeast(0),
-            ),
-        )
-    }
+    private fun loadSettings(): Settings = BotConfig.loadOrEmpty(context.filesDir).engineSettings()
 
     private fun enabled(db: DropDb, settings: Settings): List<Triple<String, Int, BossPick>> {
         val rows = db.root.optJSONArray("bosses") ?: JSONArray()
@@ -420,10 +340,4 @@ class BossRunner(private val context: Context) {
         return false
     }
 
-    private fun ints(array: JSONArray?): List<Int> {
-        if (array == null) return emptyList()
-        return (0 until array.length()).mapNotNull { array.optInt(it).takeIf { id -> id > 0 } }
-    }
-
-    private fun yes(value: String?): Boolean = value.equals("yes", true) || value.equals("true", true)
 }
