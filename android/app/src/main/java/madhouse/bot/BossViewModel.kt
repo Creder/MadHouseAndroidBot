@@ -26,7 +26,6 @@ import madhouse.bot.engine.game.scanBosses
 import madhouse.bot.engine.game.scanGear
 import madhouse.bot.engine.game.parseStatProgressFromMe
 import madhouse.bot.engine.game.scanWorks
-import madhouse.bot.engine.parseBattlePanel
 import madhouse.bot.data.BossStashLink
 import madhouse.bot.data.BossStore
 import madhouse.bot.data.FloorGroup
@@ -86,7 +85,6 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     val settings: StateFlow<GlobalSettings> = settingsFlow
     val message: StateFlow<String?> = messageFlow
     val battle: StateFlow<BattleSnapshot> = EngineBridge.battle
-        .map { parseBattlePanel(it.second) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BattleSnapshot())
     val mainLog: StateFlow<List<String>> = EngineBridge.logs
         .map { rows ->

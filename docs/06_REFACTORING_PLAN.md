@@ -10,7 +10,7 @@
 |---------|-----|--------------|
 | Файлы 850–1050 строк | `BossStore`, `BossScreen`, `SideScreens` | Регрессии при правках |
 | Двойной парсинг конфига | `BossStore` vs `BossRunner.readSettings()` | Риск рассинхрона UI и движка |
-| Бой: текст → парсинг | `BattleBoard` → `parseBattlePanel` | Хрупкая связка |
+| ~~Бой: текст → парсинг~~ | ~~`parseBattlePanel`~~ | **1.2:** `BattleSnapshot` в `EngineBridge` |
 | Дублирование state | `BossStore` + много `MutableStateFlow` в `BossViewModel` | Boilerplate |
 | Синглтоны | `BotEngine`, `EngineBridge`, `PlayerBoard`, `BattleBoard` | Сложно тестировать |
 | Разная запись JSON | `BossStore.writeText` vs `.tmp` в `Drops`/`Sides` | Разное поведение при сбое |
@@ -32,10 +32,10 @@
 - `BossStore` → `JsonConfig.parseGlobalSettings` / `parseDiceSettings` / … при `reload()`.
 - Запись JSON в store по-прежнему read-modify-write; **1.3** — общий atomic write.
 
-### 1.2 Бой без round-trip строки
+### 1.2 Бой без round-trip строки — **сделано**
 
-- `BattleBoard` публикует `BattleSnapshot` (или `StateFlow`).
-- Упростить/убрать `parseBattlePanel` для UI.
+- `EngineBridge.battle: StateFlow<BattleSnapshot>`; `BattleBoard` собирает снимок из JSON участников.
+- `BossViewModel` подписан напрямую; `BattleText.kt` / `parseBattlePanel` удалены.
 
 ### 1.3 Atomic JSON
 

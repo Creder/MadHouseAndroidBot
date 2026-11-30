@@ -5,6 +5,7 @@ import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import madhouse.bot.data.BattleSnapshot
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -13,14 +14,14 @@ import java.time.format.DateTimeFormatter
 object EngineBridge {
     private val main = Handler(Looper.getMainLooper())
     private val _logs = MutableStateFlow<List<Pair<String, String>>>(emptyList())
-    private val _battle = MutableStateFlow(0 to "Сейчас нет активного боя.\n")
+    private val _battle = MutableStateFlow(BattleSnapshot())
     private val _engineRunning = MutableStateFlow(false)
     private val _sessionDrops = MutableStateFlow<List<String>>(emptyList())
 
     var formatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
     val logs: StateFlow<List<Pair<String, String>>> = _logs.asStateFlow()
-    val battle: StateFlow<Pair<Int, String>> = _battle.asStateFlow()
+    val battle: StateFlow<BattleSnapshot> = _battle.asStateFlow()
     val engineRunning: StateFlow<Boolean> = _engineRunning.asStateFlow()
     val sessionDrops: StateFlow<List<String>> = _sessionDrops.asStateFlow()
 
@@ -34,8 +35,8 @@ object EngineBridge {
     }
 
     @JvmStatic
-    fun postBattle(revision: Int, text: String) {
-        val set = { _battle.value = revision to text }
+    fun postBattle(snapshot: BattleSnapshot) {
+        val set = { _battle.value = snapshot }
         if (Looper.myLooper() == Looper.getMainLooper()) set() else main.post(set)
     }
 

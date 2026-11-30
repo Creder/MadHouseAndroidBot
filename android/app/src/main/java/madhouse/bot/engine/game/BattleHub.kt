@@ -1,6 +1,10 @@
 package madhouse.bot.engine.game
 
+import madhouse.bot.data.BattleParticipant
+import madhouse.bot.data.BattleSnapshot
+import madhouse.bot.data.toBattleParticipants
 import madhouse.bot.engine.EngineBridge
+import org.json.JSONArray
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -238,46 +242,46 @@ class BattleHub(
 }
 
 object BattleBoard {
-    private var title = "—"
-    private var hp: Int? = null
-    private var max: Int? = null
-    private var people: List<String> = emptyList()
+    private var bossName: String? = null
+    private var bossHealth: Int? = null
+    private var bossMaxHealth: Int? = null
+    private var elapsedLabel: String? = null
+    private var participants: List<BattleParticipant> = emptyList()
 
-    fun show(name: String?, nextHp: Int?, nextMax: Int?, participants: org.json.JSONArray?) {
-        if (!name.isNullOrBlank() && name != "—") title = name
-        if (nextHp != null) hp = nextHp
-        if (nextMax != null) max = nextMax
-        val fresh = participants?.let { rows ->
-            buildList {
-                for (i in 0 until rows.length()) {
-                    val person = rows.optJSONObject(i) ?: continue
-                    val nick = person.optString("nickname").ifBlank { person.optString("username") }
-                    if (nick.isBlank()) continue
-                    var extra = ""
-                    val php = person.n("health")
-                    val pmax = person.n("maxHealth")
-                    val dmg = person.n("damageDealt")
-                    if (php != null && pmax != null) extra += ", HP $php/$pmax"
-                    if (dmg != null) extra += ", урон $dmg"
-                    if (person.optString("role") == "leader") extra += ", лидер"
-                    add("  · $nick$extra")
-                }
-            }
-        }
-        if (!fresh.isNullOrEmpty()) people = fresh
-        val lines = mutableListOf("Бой: $title")
-        if (hp != null && max != null) lines.add("Здоровье босса: $hp / $max")
-        lines.add("")
-        lines.add("Игроки:")
-        if (people.isEmpty()) lines.add("  —") else lines.addAll(people)
-        EngineBridge.postBattle(0, lines.joinToString("\n") + "\n")
+    fun show(
+        name: String?,
+        nextHp: Int?,
+        nextMax: Int?,
+        roster: JSONArray?,
+        elapsed: String? = null,
+    ) {
+        if (!name.isNullOrBlank() && name != "—") bossName = name
+        if (nextHp != null) bossHealth = nextHp
+        if (nextMax != null) bossMaxHealth = nextMax
+        if (elapsed != null) elapsedLabel = elapsed
+        val fresh = roster?.toBattleParticipants()
+        if (!fresh.isNullOrEmpty()) participants = fresh
+        publish()
     }
 
     fun clear() {
-        title = "—"
-        hp = null
-        max = null
-        people = emptyList()
-        EngineBridge.postBattle(0, "Сейчас нет активного боя.\n")
+        bossName = null
+        bossHealth = null
+        bossMaxHealth = null
+        elapsedLabel = null
+        participants = emptyList()
+        EngineBridge.postBattle(BattleSnapshot())
+    }
+
+    private fun publish() {
+        EngineBridge.postBattle(
+            BattleSnapshot(
+                bossName = bossName,
+                bossHealth = bossHealth,
+                bossMaxHealth = bossMaxHealth,
+                elapsedLabel = elapsedLabel,
+                participants = participants,
+            ),
+        )
     }
 }

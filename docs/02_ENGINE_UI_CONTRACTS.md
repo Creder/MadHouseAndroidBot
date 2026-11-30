@@ -19,7 +19,7 @@
 | API | Потребитель |
 |-----|-------------|
 | `postLog(channel, line)` | Каналы: `Main`, `Battle`, `Work`, `Gear`, `Friend`, `Drop`, `Casino`, `Mutagen`, … — логи на вкладке боссов |
-| `postBattle(revision, text)` | Текст боя + ревизия (панель внизу на вкладке «Боссы») |
+| `postBattle(BattleSnapshot)` | Панель боя внизу на вкладке «Боссы» (`BattleBoard` → main thread) |
 | `postRunning(running)` | Синхронизация кнопки Старт/Стоп |
 | `postSessionDrop` / `clearSessionDrops` | Вкладка «Дроп» за сессию |
 
