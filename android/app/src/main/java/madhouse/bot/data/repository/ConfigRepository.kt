@@ -7,6 +7,7 @@ import madhouse.bot.data.JsonConfig
 import madhouse.bot.data.JsonFiles
 import madhouse.bot.data.PvpSettings
 import madhouse.bot.data.StatUpgradeSettings
+import madhouse.bot.data.mutagenTypes
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -146,4 +147,42 @@ class ConfigRepository(filesDir: File) {
 
     private fun jsonNumber(value: Double): Number =
         if (value % 1.0 == 0.0) value.toInt() else value
+
+    data class MutagenLoad(val enabled: Boolean, val targets: Map<String, Int>)
+
+    fun parseMutagens(config: JSONObject?): MutagenLoad {
+        val raw = config?.optJSONObject("mutagens")
+        val enabled = raw?.let { JsonConfig.yesFlag(it.opt("enabled")) } ?: false
+        val targets = linkedMapOf<String, Int>()
+        val encoded = raw?.optJSONObject("targets")
+        if (encoded != null) {
+            for (letter in mutagenTypes) {
+                if (!encoded.has(letter) || encoded.isNull(letter)) continue
+                val level = when (val value = encoded.opt(letter)) {
+                    is Int -> value
+                    is Long -> value.toInt()
+                    is Double -> value.toInt()
+                    is String -> value.toIntOrNull()
+                    else -> null
+                }
+                if (level != null && level in 2..20) targets[letter] = level
+            }
+        }
+        return MutagenLoad(enabled, targets)
+    }
+
+    data class SideActivityLoad(
+        val dice: DiceSettings,
+        val statUpgrades: StatUpgradeSettings,
+        val pvp: PvpSettings,
+    )
+
+    fun parseSideActivities(config: JSONObject?): SideActivityLoad {
+        val root = config ?: JSONObject()
+        return SideActivityLoad(
+            dice = JsonConfig.parseDiceSettings(root),
+            statUpgrades = JsonConfig.parseStatUpgrades(root),
+            pvp = JsonConfig.parsePvpSettings(root),
+        )
+    }
 }

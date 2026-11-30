@@ -22,8 +22,6 @@ class BossStore(private val context: Context) {
     private val worksGearRepo = WorksGearRepository(context.filesDir)
     private val dbFile get() = bossDbRepo.file
     private val worksFile get() = worksGearRepo.worksFile
-    private val gearFile get() = worksGearRepo.gearFile
-    private val stashFile get() = worksGearRepo.stashFile
 
     var rows: List<BossRow> = emptyList()
         private set
@@ -59,27 +57,26 @@ class BossStore(private val context: Context) {
     fun reload() {
         message = null
         ensureBootstrapFiles()
-        loadStash()
-        stashLinks = readStashLinks()
+        stashSets = worksGearRepo.loadStash()
+        stashLinks = bossDbRepo.readStashLinks()
         val config = configRepo.read()
         val db = bossDbRepo.read()
         if (config == null && db == null) {
             rows = emptyList()
             settings = GlobalSettings()
-            loadWorks(null)
-            loadMutagens(null)
-            loadGear(null)
-            upgradeWeaponCurrency = "gold"
-            upgradePetCurrency = "gold"
+            works = worksGearRepo.loadWorks(null)
+            applyMutagens(configRepo.parseMutagens(null))
+            applyGear(worksGearRepo.loadGear(null, configRepo))
+            applySideActivities(configRepo.parseSideActivities(null))
             message = "База пуста — импортируй boss_drops.json в Настройках или отсканируй боссов после импорта."
             return
         }
         settings = config?.let(JsonConfig::parseGlobalSettings) ?: GlobalSettings()
-        rows = merge(db, config)
-        loadWorks(config)
-        loadMutagens(config)
-        loadGear(config)
-        loadSideActivities(config)
+        rows = bossDbRepo.merge(db, config)
+        works = worksGearRepo.loadWorks(config)
+        applyMutagens(configRepo.parseMutagens(config))
+        applyGear(worksGearRepo.loadGear(config, configRepo))
+        applySideActivities(configRepo.parseSideActivities(config))
         statProgress = readStatProgress()
         if (rows.isEmpty()) {
             message = "В базе пока нет боссов — импортируй boss_drops.json или выполни скан."
@@ -186,53 +183,19 @@ class BossStore(private val context: Context) {
 
     /** Kill count and remaining loot change in boss_drops.json while the loop runs. */
     fun refreshProgress(): Boolean {
-        val bosses = readObject(dbFile)?.optJSONArray("bosses") ?: return false
-        val byId = HashMap<Int, JSONObject>(bosses.length())
-        for (index in 0 until bosses.length()) {
-            val item = bosses.optJSONObject(index) ?: continue
-            val id = item.optInt("id", -1)
-            if (id > 0) byId[id] = item
-        }
-        var changed = false
-        rows = rows.map { row ->
-            val item = byId[row.id] ?: return@map row
-            val next = applyProgress(row, item)
-            if (next == row) {
-                row
-            } else {
-                changed = true
-                next
-            }
-        }
+        val (next, changed) = bossDbRepo.refreshProgress(rows)
+        if (changed) rows = next
         return changed
     }
 
     fun refreshWorks(): Boolean {
-        val items = readObject(worksFile)?.optJSONArray("works") ?: return false
-        val cycles = HashMap<Int, Int>(items.length())
-        val stashIds = HashMap<Int, Int>()
-        for (index in 0 until items.length()) {
-            val item = items.optJSONObject(index) ?: continue
-            val id = item.optInt("id", -1)
-            if (id <= 0) continue
-            cycles[id] = item.optInt("cycles", 0)
-            val setId = item.intOrNull("stashSetId")
-            if (setId != null && setId > 0) stashIds[id] = setId
-        }
-        var changed = false
-        works = works.map { row ->
-            val count = cycles[row.id] ?: return@map row
-            val setId = stashIds[row.id] ?: row.stashSetId
-            if (count == row.cycles && setId == row.stashSetId) row else {
-                changed = true
-                row.copy(cycles = count, stashSetId = setId)
-            }
-        }
+        val (next, changed) = worksGearRepo.refreshWorks(works)
+        if (changed) works = next
         return changed
     }
 
     fun refreshStashLinks(): Boolean {
-        val fresh = readStashLinks()
+        val fresh = bossDbRepo.readStashLinks()
         if (fresh == stashLinks) return false
         stashLinks = fresh
         return true
@@ -249,9 +212,12 @@ class BossStore(private val context: Context) {
     }
 
     fun refreshGear(): Boolean {
-        val file = readObject(gearFile) ?: return false
-        val fresh = readGearRows(file, pickedIds(configRepo.read()))
-        if (fresh == gear) return false
+        val fresh = worksGearRepo.refreshGear(
+            gear,
+            configRepo.read(),
+            upgradeWeaponCurrency,
+            upgradePetCurrency,
+        ) ?: return false
         gear = fresh
         return true
     }
@@ -264,8 +230,7 @@ class BossStore(private val context: Context) {
             else -> return
         }
         configRepo.writeUpgradeCurrency(kind, next)
-        val file = readObject(gearFile) ?: return
-        gear = readGearRows(file, pickedIds(configRepo.read()))
+        gear = worksGearRepo.gearFromConfig(configRepo.read(), upgradeWeaponCurrency, upgradePetCurrency) ?: return
     }
 
     fun setGearPicked(kind: String, id: Int, picked: Boolean) {
@@ -351,206 +316,8 @@ class BossStore(private val context: Context) {
         return null
     }
 
-    private fun merge(db: JSONObject?, config: JSONObject?): List<BossRow> {
-        val configured = readConfigured(config)
-        val byName = linkedMapOf<String, BossRow>()
-        val rows = mutableListOf<BossRow>()
-        val bosses = db?.optJSONArray("bosses")
-        if (bosses != null) {
-            for (index in 0 until bosses.length()) {
-                val item = bosses.optJSONObject(index) ?: continue
-                val id = item.optInt("id", -1)
-                if (id <= 0) continue
-                val name = item.optString("name").ifBlank { id.toString() }
-                val place = locatedBoss(
-                    id,
-                    item.optString("floor"),
-                    if (item.has("floorNumber") && !item.isNull("floorNumber")) {
-                        item.optInt("floorNumber", 10_000)
-                    } else {
-                        10_000
-                    },
-                    item.optString("blockCode"),
-                )
-                val row = applyProgress(
-                    BossRow(
-                        id = id,
-                        name = name,
-                        enabled = false,
-                        stop = "never",
-                        approach = "invites",
-                        invite = "none",
-                        floor = place.floor,
-                        floorNumber = place.floorNumber,
-                        blockCode = place.blockCode,
-                        blockName = item.optString("blockName"),
-                        killCount = 0,
-                        remaining = emptyList(),
-                        unlocked = emptyList(),
-                    ),
-                    item,
-                )
-                rows.add(row)
-                byName.putIfAbsent(normalize(name), row)
-                val english = item.optString("nameEn")
-                if (english.isNotBlank()) byName.putIfAbsent(normalize(english), row)
-            }
-        }
-        val enabledIds = mutableListOf<Int>()
-        for ((name, stop, approach, invite) in configured) {
-            val row = byName[normalize(name)]
-            if (row == null) {
-                if (rows.none { normalize(it.name) == normalize(name) }) {
-                    rows.add(
-                        BossRow(
-                            id = -rows.size - 1,
-                            name = name,
-                            enabled = true,
-                            stop = stop,
-                            approach = approach,
-                            invite = invite,
-                            floor = "",
-                            floorNumber = 10_000,
-                            blockCode = "",
-                            blockName = "",
-                            killCount = 0,
-                            remaining = emptyList(),
-                            unlocked = emptyList(),
-                        ),
-                    )
-                }
-                continue
-            }
-            if (row.id in enabledIds) continue
-            val updated = row.copy(enabled = true, stop = stop, approach = approach, invite = invite)
-            val at = rows.indexOfFirst { it.id == row.id }
-            if (at >= 0) rows[at] = updated
-            byName[normalize(name)] = updated
-            enabledIds.add(row.id)
-        }
-        val enabled = enabledIds.mapNotNull { id -> rows.find { it.id == id } }
-        val rest = rows.filter { it.id !in enabledIds }.sortedBy { it.id }
-        return enabled + rest
-    }
-
     private fun writeConfig() {
         configRepo.writeBossConfig(rows, settings)
-    }
-
-    private fun loadWorks(config: JSONObject?) {
-        val picked = mutableSetOf<Int>()
-        val ids = config?.optJSONArray("work_ids")
-        if (ids != null) {
-            for (index in 0 until ids.length()) {
-                val id = ids.optInt(index)
-                if (id > 0) picked.add(id)
-            }
-        }
-        val items = readObject(worksFile)?.optJSONArray("works")
-        if (items == null) {
-            works = emptyList()
-            return
-        }
-        val rows = mutableListOf<WorkRow>()
-        for (index in 0 until items.length()) {
-            val item = items.optJSONObject(index) ?: continue
-            val id = item.optInt("id", -1)
-            if (id <= 0) continue
-            val floorNumber = if (item.has("floorNumber") && !item.isNull("floorNumber")) {
-                item.optInt("floorNumber", 10_000)
-            } else {
-                10_000
-            }
-            val stashSetId = item.intOrNull("stashSetId")?.takeIf { it > 0 }
-            rows.add(
-                WorkRow(
-                    id = id,
-                    title = item.optString("title").ifBlank { id.toString() },
-                    cycles = item.optInt("cycles", 0).coerceAtLeast(0),
-                    floor = item.optString("floor"),
-                    floorNumber = floorNumber,
-                    blockCode = item.optString("blockCode"),
-                    blockName = item.optString("blockName"),
-                    enabled = id in picked,
-                    stashSetId = stashSetId,
-                ),
-            )
-        }
-        works = rows
-    }
-
-    private fun loadMutagens(config: JSONObject?) {
-        val raw = config?.optJSONObject("mutagens")
-        mutagensEnabled = raw?.let { JsonConfig.yesFlag(it.opt("enabled")) } ?: false
-        val targets = linkedMapOf<String, Int>()
-        val encoded = raw?.optJSONObject("targets")
-        if (encoded != null) {
-            for (letter in mutagenTypes) {
-                if (!encoded.has(letter) || encoded.isNull(letter)) continue
-                val level = when (val value = encoded.opt(letter)) {
-                    is Int -> value
-                    is Long -> value.toInt()
-                    is Double -> value.toInt()
-                    is String -> value.toIntOrNull()
-                    else -> null
-                }
-                if (level != null && level in 2..20) targets[letter] = level
-            }
-        }
-        mutagenTargets = targets
-    }
-
-    private fun loadGear(config: JSONObject?) {
-        upgradeWeaponCurrency = normalizeUpgradeCurrency(config?.optString("upgrade_weapon_currency"))
-        upgradePetCurrency = normalizeUpgradeCurrency(config?.optString("upgrade_pet_currency"))
-        val file = readObject(gearFile)
-        val picks = pickedIds(config)
-        gear = if (file == null) emptyList() else readGearRows(file, picks)
-        if (file == null || config == null) return
-        val keptWeapons = gear.filter { it.kind == "weapon" && it.picked }.map { it.id }.toSet()
-        val keptPets = gear.filter { it.kind == "pet" && it.picked }.map { it.id }.toSet()
-        if (keptWeapons != picks.first || keptPets != picks.second) writeGearPicks()
-    }
-
-    private fun pickedIds(config: JSONObject?): Pair<Set<Int>, Set<Int>> {
-        fun ids(key: String): Set<Int> {
-            val array = config?.optJSONArray(key) ?: return emptySet()
-            return buildSet {
-                for (index in 0 until array.length()) {
-                    val id = array.optInt(index)
-                    if (id > 0) add(id)
-                }
-            }
-        }
-        return ids("upgrade_weapons") to ids("upgrade_pets")
-    }
-
-    private fun readGearRows(file: JSONObject, picks: Pair<Set<Int>, Set<Int>>): List<GearItem> {
-        fun rows(key: String, kind: String, picked: Set<Int>, currency: String): List<GearItem> {
-            val array = file.optJSONArray(key) ?: return emptyList()
-            val items = mutableListOf<GearItem>()
-            for (index in 0 until array.length()) {
-                val row = array.optJSONObject(index) ?: continue
-                val id = row.optInt("id", -1)
-                if (id <= 0) continue
-                val level = row.optInt("level", 0).coerceAtLeast(0)
-                val cap = row.optInt("max_level", 50).coerceAtLeast(1)
-                val item = GearItem(
-                    kind = kind,
-                    id = id,
-                    name = row.optString("name").ifBlank { "#$id" },
-                    level = level,
-                    maxLevel = cap,
-                    cost = upgradeCost(row, currency),
-                    equipped = row.optBoolean("equipped"),
-                    picked = id in picked,
-                )
-                items.add(item.copy(picked = item.picked && !item.locked))
-            }
-            return items
-        }
-        return rows("weapons", "weapon", picks.first, upgradeWeaponCurrency) +
-            rows("pets", "pet", picks.second, upgradePetCurrency)
     }
 
     private fun writeGearPicks() {
@@ -559,140 +326,21 @@ class BossStore(private val context: Context) {
         configRepo.writeGearPicks(weapons, pets)
     }
 
-    private fun readConfigured(config: JSONObject?): List<ConfigBoss> {
-        val bosses = config?.optJSONArray("bosses") ?: return emptyList()
-        val parsed = mutableListOf<ConfigBoss>()
-        val seen = mutableSetOf<String>()
-        for (index in 0 until bosses.length()) {
-            val item = bosses.optJSONObject(index) ?: continue
-            val name = item.optString("name").trim()
-            if (name.isEmpty()) continue
-            val key = normalize(name)
-            if (!seen.add(key)) continue
-            parsed.add(
-                ConfigBoss(
-                    name = name,
-                    stop = item.optString("stop", "either").takeIf { it in stopCodes } ?: "either",
-                    approach = item.optString("approach", "invites").takeIf { it in approachCodes } ?: "invites",
-                    invite = normalizeInvite(item.opt("invite")),
-                ),
-            )
-        }
-        return parsed
+    private fun applyMutagens(load: ConfigRepository.MutagenLoad) {
+        mutagensEnabled = load.enabled
+        mutagenTargets = load.targets
     }
 
-    private fun applyProgress(row: BossRow, item: JSONObject): BossRow = row.copy(
-        killCount = item.optInt("killCount", row.killCount).coerceAtLeast(0),
-        remaining = readDrops(item.optJSONArray("remaining")),
-        unlocked = readDrops(item.optJSONArray("unlocked")),
-        rewardExp = item.intOrNull("rewardExp"),
-        rewardGold = item.intOrNull("rewardGold"),
-        rewardPills = item.intOrNull("rewardPills"),
-        rewardUntilLevel = item.intOrNull("rewardUntilLevel"),
-        playerLevel = item.intOrNull("playerLevel"),
-        rewardEligible = item.boolOrNull("isRewardEligible"),
-        mutagens = readNames(item.optJSONArray("mutagens")),
-        catalyst = item.optBoolean("catalyst", false),
-    )
-
-    private fun JSONObject.intOrNull(key: String): Int? {
-        if (!has(key) || isNull(key)) return null
-        return when (val value = opt(key)) {
-            is Int -> value
-            is Long -> value.toInt()
-            is Double -> value.toInt()
-            is String -> value.toIntOrNull()
-            else -> null
-        }
+    private fun applyGear(load: madhouse.bot.data.repository.GearLoadResult) {
+        upgradeWeaponCurrency = load.weaponCurrency
+        upgradePetCurrency = load.petCurrency
+        gear = load.gear
     }
 
-    private fun JSONObject.boolOrNull(key: String): Boolean? {
-        if (!has(key) || isNull(key)) return null
-        return when (val value = opt(key)) {
-            is Boolean -> value
-            is String -> when (value.lowercase()) {
-                "true" -> true
-                "false" -> false
-                else -> null
-            }
-            else -> null
-        }
-    }
-
-    private fun readNames(array: JSONArray?): List<String> {
-        if (array == null) return emptyList()
-        return buildList {
-            for (index in 0 until array.length()) {
-                val name = array.optString(index).trim()
-                if (name.isNotEmpty()) add(name)
-            }
-        }
-    }
-
-    private fun readDrops(array: JSONArray?): List<DropItem> {
-        if (array == null) return emptyList()
-        val items = mutableListOf<DropItem>()
-        for (index in 0 until array.length()) {
-            val item = array.optJSONObject(index) ?: continue
-            val type = item.optString("type")
-            if (!isTrackedDrop(type)) continue
-            val name = item.optString("name").ifBlank { "#${item.optInt("entityId")}" }
-            items.add(
-                DropItem(
-                    type = type,
-                    name = name,
-                    entityId = item.takeIf { it.has("entityId") }?.optInt("entityId"),
-                    zoneId = item.takeIf { it.has("zoneId") }?.optInt("zoneId"),
-                ),
-            )
-        }
-        return items
-    }
-
-    private fun loadStash() {
-        val items = readObject(stashFile)?.optJSONArray("sets")
-        if (items == null) {
-            stashSets = emptyList()
-            return
-        }
-        val sets = mutableListOf<StashSet>()
-        for (index in 0 until items.length()) {
-            val item = items.optJSONObject(index) ?: continue
-            val id = item.optInt("id", -1)
-            if (id <= 0) continue
-            val rawPieces = item.optJSONArray("pieces") ?: JSONArray()
-            val pieces = mutableListOf<StashPiece>()
-            for (pieceIndex in 0 until rawPieces.length()) {
-                val piece = rawPieces.optJSONObject(pieceIndex) ?: continue
-                pieces.add(
-                    StashPiece(
-                        id = piece.optInt("id", pieceIndex + 1),
-                        owned = piece.optInt("owned", 0).coerceAtLeast(0),
-                        title = piece.optString("title"),
-                        purchaseUnlocked = piece.optBoolean("purchaseUnlocked", true),
-                    ),
-                )
-            }
-            sets.add(
-                StashSet(
-                    id = id,
-                    title = item.optString("title").ifBlank { "Набор $id" },
-                    description = item.optString("description"),
-                    kind = item.optString("kind"),
-                    crafted = item.optInt("crafted", 0).coerceAtLeast(0),
-                    sortOrder = item.optInt("sortOrder", id),
-                    pieces = pieces,
-                ),
-            )
-        }
-        stashSets = sets
-    }
-
-    private fun loadSideActivities(config: JSONObject?) {
-        val root = config ?: JSONObject()
-        diceSettings = JsonConfig.parseDiceSettings(root)
-        statUpgrades = JsonConfig.parseStatUpgrades(root)
-        pvpSettings = JsonConfig.parsePvpSettings(root)
+    private fun applySideActivities(load: ConfigRepository.SideActivityLoad) {
+        diceSettings = load.dice
+        statUpgrades = load.statUpgrades
+        pvpSettings = load.pvp
     }
 
     private fun readStatProgress(): StatUpgradeProgress {
@@ -728,41 +376,8 @@ class BossStore(private val context: Context) {
         statProgress = readStatProgress()
     }
 
-    private fun readStashLinks(): List<BossStashLink> {
-        val bosses = readObject(dbFile)?.optJSONArray("bosses") ?: return emptyList()
-        val links = mutableListOf<BossStashLink>()
-        for (index in 0 until bosses.length()) {
-            val boss = bosses.optJSONObject(index) ?: continue
-            val name = boss.optString("name").ifBlank { boss.optInt("id").toString() }
-            val stash = boss.optJSONArray("stash") ?: continue
-            for (pieceIndex in 0 until stash.length()) {
-                val piece = stash.optJSONObject(pieceIndex) ?: continue
-                val setId = piece.intOrNull("setId") ?: continue
-                if (setId <= 0) continue
-                links.add(
-                    BossStashLink(
-                        bossName = name,
-                        setId = setId,
-                        ingredientId = piece.intOrNull("ingredientId") ?: 0,
-                    ),
-                )
-            }
-        }
-        return links
-    }
-
     private fun readObject(file: File): JSONObject? = LocalJson.read(file)
 }
-
-private data class ConfigBoss(
-    val name: String,
-    val stop: String,
-    val approach: String,
-    val invite: String,
-)
-
-private val stopCodes = stopLabels.map { it.first }.toSet()
-private val approachCodes = approachLabels.map { it.first }.toSet()
 
 fun parseUsernames(value: Any?): List<String> {
     val parts = when (value) {
@@ -779,18 +394,3 @@ fun parseUsernames(value: Any?): List<String> {
     }
     return names
 }
-
-private fun normalize(value: String): String = value.trim().lowercase().split(Regex("\\s+")).joinToString(" ")
-
-private fun normalizeInvite(value: Any?): String = when (value) {
-    is Boolean -> if (value) "all" else "none"
-    is String -> when (value.trim().lowercase()) {
-        "yes", "all" -> "all"
-        "clan" -> "clan"
-        "no", "none", "" -> "none"
-        else -> "none"
-    }
-    else -> "none"
-}
-
-

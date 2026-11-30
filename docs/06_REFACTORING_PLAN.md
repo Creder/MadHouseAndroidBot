@@ -8,7 +8,7 @@
 
 | Симптом | Где | Зачем чинить |
 |---------|-----|--------------|
-| Файлы 850–1050 строк | `BossStore`, `BossScreen`, `SideScreens` | Регрессии при правках |
+| ~~Крупные файлы~~ | ~~`SideScreens`~~ **2.2**, `BossStore` **~400** после **2.1** | Регрессии при правках |
 | Двойной парсинг конфига | `BossStore` vs `BossRunner.readSettings()` | Риск рассинхрона UI и движка |
 | ~~Бой: текст → парсинг~~ | ~~`parseBattlePanel`~~ | **1.2:** `BattleSnapshot` в `EngineBridge` |
 | Дублирование state | `BossStore` + много `MutableStateFlow` в `BossViewModel` | Boilerplate |
@@ -45,7 +45,7 @@
 ## Фаза 2 — Нарезка файлов
 
 - **BossStore** → `ConfigRepository`, `BossDatabaseRepository`, `WorksGearRepository`, тонкий `BossStore`.
-- **2.1 начато:** `data/repository/*`; запись конфига и пути к JSON вынесены; merge/load пока в `BossStore`.
+- **2.1 сделано:** `BossDatabaseRepository` (merge, refreshProgress, stash links), `WorksGearRepository` (works/stash/gear load+refresh), `ConfigRepository.parseMutagens` / `parseSideActivities`; `BossStore` — оркестрация + auth/import/stat_progress.
 - **UI** → `ui/tabs/*`, `ui/SettingsSheet.kt`, короткий `BossScreen`.
 - **2.2 сделано:** все вкладки в `ui/tabs/*`, боссы в `ui/boss/*`, `BossScreen` только координатор; `SideScreens.kt` удалён.
 - **BossViewModel** → один `BossUiState` или Flow из store; сканы в use-case.
@@ -66,8 +66,8 @@
 1. Фаза 1.1 (единый конфиг)
 2. Фаза 1.2 (battle snapshot)
 3. Фаза 2.2 (UI по файлам)
-4. Фаза 2.1 (репозитории)
-5. Фаза 3 при росте проекта
+4. ~~Фаза 2.1 (репозитории)~~
+5. Фаза 2 (BossViewModel state) или фаза 3 при росте проекта
 
 ## Не трогать в начале
 
