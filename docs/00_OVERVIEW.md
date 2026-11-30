@@ -1,44 +1,56 @@
-# Project overview (MadHouse bot → mobile)
+# MadHouseAndroidBot — обзор
 
-## Current state
+## Текущее состояние репозитория
 
-- **Repo:** `MadHouseAndroidBot`
-- **Entry:** `boss_clicker.py` (~7300 LOC) — Tkinter GUI + HTTP + SignalR + game loops + JSON persistence mixed together
-- **Auth:** `telegram_auth.py` — Telethon → mini app `initData` → `POST /api/auth/telegram` → JWT (`token.txt`)
-- **Game API:** `https://cargohustle.online` (REST + `wss://.../api/hubs/game` SignalR)
-- **Behavior spec:** module docstring at top of `boss_clicker.py` (lines 1–148)
+| | |
+|---|---|
+| **Продукт** | Android-бот для MadHouse (Telegram mini-app), только личное использование, без Google Play |
+| **Код** | Один модуль Gradle `:app`, пакет `madhouse.bot` |
+| **UI** | Jetpack Compose — `BossScreen` (вкладки), `SideScreens.kt` |
+| **Движок** | `BotEngine` → рабочий поток `BossRunner` (OkHttp + SignalR в `BattleHub`) |
+| **Фон** | `BotService` (foreground + `PARTIAL_WAKE_LOCK`) |
+| **Telegram** | TDLib (`TelegramAuth`), не Telethon / Chaquopy |
+| **Игра** | REST `https://cargohustle.online`, hub `wss://…/api/hubs/game` |
 
-## Product goals
+Сборка и вход — [android/README.md](../android/README.md).
 
-| Goal | Detail |
-|------|--------|
-| Distribution | Personal use only; **not** Google Play |
-| Runtime | **Fully on-device** (phone); no PC remote control |
-| Phase 1 | Python refactor: **backend package + thin desktop GUI** (parity with today) |
-| Phase 2 | Native **Android** (Kotlin); port `rf_bot` logic, new UI |
-
-## Invariants (do not break)
-
-- Same JSON files and semantics: `boss_clicker.json`, `data/boss_drops.json`, `data/works.json`, `data/friends.json`, `data/gear.json`, `token.txt`, `telegram.json`, `telegram.session`
-- Same API behavior, 401 → token renew, `BotStopped`, `NeedsTelegramLogin`, fatal log, atomic JSON writes
-- No gameplay “improvements” during refactor — move code only
-
-## Target layout
+## Раскладка исходников
 
 ```
-MadHouseAndroidBot/
-  rf_bot/              # backend, NO tkinter
-  gui_desktop/         # Tkinter only
-  tests/
-  docs/                # stage plans (this folder)
-  boss_clicker.py      # thin shim → gui_desktop (after refactor)
-  telegram_auth.py     # move to rf_bot/auth later; keep shim
+android/app/src/main/java/madhouse/bot/
+  MainActivity.kt          # Compose entry
+  BossViewModel.kt         # UI state, импорт JSON, сканы
+  auth/                    # GameAuth, TelegramAuth, TelegramPromptBus
+  data/                    # BossStore, модели, запись JSON
+  engine/
+    BotEngine.kt           # старт/стоп потока
+    EngineBridge.kt        # логи, бой, StateFlow → UI
+    game/                  # HTTP, бой, боссы, стороны, казино, PvP, …
+  service/BotService.kt
+  ui/BossScreen.kt, SideScreens.kt
 ```
 
-## Doc map (read order)
+## Файлы данных (внутри приложения)
 
-1. `01_REFACTORING_PLAN.md` — Python phases A–G
-2. `02_ENGINE_UI_CONTRACTS.md` — APIs before moving code
-3. `03_ANDROID_IMPLEMENTATION.md` — Kotlin port (after refactor Done)
-4. `04_QA_CHECKLIST.md` — regression
-5. `05_AGENT_RULES.md` — execution rules + Definition of Done
+Все лежат в `context.filesDir` (см. `BossStore.kt`), без подпапки `data/` как на ПК:
+
+| Файл | Назначение |
+|------|------------|
+| `boss_clicker.json` | Настройки бота (импорт с десктопа) |
+| `boss_drops.json` | База боссов, kill count, дропы |
+| `works.json`, `gear.json` | Работы и экипировка |
+| `stash.json` | Снимок тайника |
+| `stat_progress.json` | Счётчики прокачки статов |
+| `token.txt`, `telegram.json`, `init_data.txt` | Секреты / вход |
+| `tdlib/` | Сессия TDLib (не `telegram.session` с ПК) |
+
+Семантика ключей в `boss_clicker.json` и сопутствующих JSON — как у десктопного бота; формат совместим для импорта конфигов.
+
+## Карта документации
+
+| Документ | Когда читать |
+|----------|----------------|
+| [android/README.md](../android/README.md) | Сборка APK, батарея, JWT / Telegram |
+| [03_ANDROID_IMPLEMENTATION.md](03_ANDROID_IMPLEMENTATION.md) | Архитектура **как реализовано** |
+| [04_QA_CHECKLIST.md](04_QA_CHECKLIST.md) | Ручная проверка на устройстве |
+| [01_REFACTORING_PLAN.md](01_REFACTORING_PLAN.md), [02_ENGINE_UI_CONTRACTS.md](02_ENGINE_UI_CONTRACTS.md), [05_AGENT_RULES.md](05_AGENT_RULES.md) | **Архив:** план Python-рефакторинга; в этом репо нет `rf_bot` / `boss_clicker.py` |

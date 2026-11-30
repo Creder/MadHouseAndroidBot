@@ -1,5 +1,7 @@
 # Phase 1: Python refactor (engine + GUI)
 
+> **Архив.** Этот репозиторий содержит только Android (`android/`). План ниже — для исторического Python-рефакторинга, которого в репо нет. Актуальная документация: `00_OVERVIEW.md`, `03_ANDROID_IMPLEMENTATION.md`.
+
 **Scope:** Split backend from Tkinter. Desktop app must behave identically.  
 **Out of scope:** Kotlin, Gradle, Android UI.
 

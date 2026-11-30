@@ -1,5 +1,7 @@
 # Engine ↔ UI contracts (implement before large moves)
 
+> **Архив (Python / `rf_bot`).** В Android репозитории граница UI↔движок — `BossViewModel` + `EngineBridge` + `BotEngine`. См. `03_ANDROID_IMPLEMENTATION.md`.
+
 Define in `rf_bot/engine/` first, then migrate logic behind these APIs.  
 Android ViewModel will mirror the same surface.
 

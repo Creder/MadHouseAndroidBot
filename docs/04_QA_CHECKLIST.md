@@ -1,57 +1,48 @@
-# QA checklist
+# QA checklist (Android)
 
-Use after **each** refactor slice (Phase D+) and before Phase 1 Done.  
-Re-run on Android after Phase 2 MVP and full parity.
+Проверки после изменений в движке, `BossStore` или UI. Десктопный Python из этого репозитория **не** собирается — сравнение с ПК только вручную, если есть старый клиент.
 
-## Automated (`tests/`)
+## Автоматика
 
-- [x] Config parsers: `parse_stop`, medkits, invite modes, work ids
-- [x] `boss_finished`, unique drops, workId formula `(floorNumber-1)*3+segment`
-- [x] `write_json_atomic` — deny write → skip, no crash
-- [x] `token_expiry` / `token_is_fresh` (auth module)
-- [x] SignalR frame parse (fixture bytes) if available
+В репозитории пока нет `androidTest` / unit-тестов. При добавлении — сначала парсеры JSON и формула work id `(floorNumber - 1) * 3 + segment`.
 
-## Manual — auth & token
+## Auth и токен
 
-- [ ] First Telegram login (api_id, api_hash, phone, code, 2FA if any)
-- [ ] Token renew on 401 without pasting token
-- [ ] Paste token in config still works (if supported today)
+- [ ] Первый вход через Telegram (`telegram.json`, код в диалоге)
+- [ ] Импорт `token.txt` пока JWT свежий
+- [ ] 401 → renew без ручной вставки токена (Telegram или `init_data.txt`)
 
-## Manual — bosses
+## Боссы и бой
 
-- [ ] Queue circle, solo + invites, `invite_wait_seconds`
-- [ ] `accept_from` usernames, `accept_from_invite`
-- [ ] Medkits: use/prevent_death/buy, heal_10 / heal_full
-- [ ] Fight at 0 HP without medkits — WebSocket settle → reward
-- [ ] Stop modes: unique_drops, reward_level, never, either
-- [ ] Live setting changes while loop running
+- [ ] Очередь, соло и инвайты, `invite_wait_seconds`
+- [ ] `accept_from` / `accept_from_invite`
+- [ ] Медкиты: use / prevent_death / buy
+- [ ] Бой до 0 HP без медкитов — дождаться settle по WebSocket
+- [ ] Режимы stop (unique, level, never, either)
+- [ ] Смена настроек при работающем сервисе
 
-## Manual — works & gear
+## Работы и снаряжение
 
-- [ ] Checked works run top-to-bottom after each boss fight
-- [ ] Gear upgrade between fights; restore previous weapon/pet
+- [ ] Работы после боя (если включены в конфиге)
+- [ ] Прокачка оружия/пета, возврат экипировки
 
-## Manual — friends & stats
+## Друзья и статистика
 
-- [ ] Befriend battle participants (config on/off)
-- [ ] Friends tab reload; clan leaderboard refresh on start
-- [ ] Cleanup by clan / min level (button jobs only)
-- [ ] Stats refresh from server; killCount increment on kill
-- [ ] Boss scan updates `data/boss_drops.json`
+- [ ] Befriend / cleanup (если реализовано в текущей сборке)
+- [ ] Скан боссов обновляет `boss_drops.json`
+- [ ] Вкладка персонажа / `stat_progress.json` и обновление с сервера
 
-## Manual — side features
+## Казино, муты, PvP, тайник
 
-- [ ] Casino loop (if enabled in config)
-- [ ] Mutagens (if enabled)
-- [ ] Drop log; mutagen-only fight omitted from Drop tab (per spec)
+- [ ] Вкладки с включёнными флагами в `boss_clicker.json` не падают и пишут лог в UI
 
-## Manual — resilience
+## Устойчивость
 
-- [ ] HTTP 500 / timeout → fatal log + pause + continue
-- [ ] Stop and restart without killing process
-- [ ] `data/boss_drops.json` locked file → skip save, retry later
+- [ ] HTTP 500 / таймаут — лог, пауза, продолжение (как в `BossRunner`)
+- [ ] Стоп из уведомления и повторный старт
+- [ ] Экран выключен — сервис держит wake lock; цикл не замирает навсегда
+- [ ] Ошибка записи JSON — без краша, повтор при следующем save
 
-## Desktop-only gate (Phase 1 Done)
+## Сборка
 
-- [x] `rg tkinter rf_bot` empty
-- [ ] `python -m gui_desktop` (or shim `boss_clicker.py`) full checklist above
+- [ ] `cd android && .\gradlew.bat assembleDebug` без ошибок
