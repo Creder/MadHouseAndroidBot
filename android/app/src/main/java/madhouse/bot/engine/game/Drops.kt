@@ -1,0 +1,274 @@
+package madhouse.bot.engine.game
+
+import madhouse.bot.engine.EngineBridge
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import kotlin.math.max
+
+private val tracked = setOf("clothing_item", "weapon", "room", "pet", "ornament")
+
+fun logMain(text: String) = EngineBridge.postLog("Main", text)
+fun logBattle(text: String) = EngineBridge.postLog("Battle", text)
+fun logWork(text: String) = EngineBridge.postLog("Work", text)
+fun logGear(text: String) = EngineBridge.postLog("Gear", text)
+fun logFriend(text: String) = EngineBridge.postLog("Friend", text)
+fun logMutagen(text: String) = EngineBridge.postLog("Mutagen", text)
+fun logDice(text: String) = EngineBridge.postLog("Dice", text)
+fun logPvp(text: String) = EngineBridge.postLog("Pvp", text)
+fun logDrop(text: String) = EngineBridge.postSessionDrop(text)
+
+fun noteSessionDrops(bossName: String, names: List<String>) {
+    for (name in names) {
+        if (name.isBlank()) continue
+        logDrop("$bossName: $name")
+    }
+}
+
+class DropDb(private val file: File) {
+    val root: JSONObject = if (file.isFile) {
+        try {
+            JSONObject(file.readText())
+        } catch (_: Exception) {
+            JSONObject().put("bosses", JSONArray())
+        }
+    } else {
+        JSONObject().put("bosses", JSONArray())
+    }
+
+    private fun bosses(): JSONArray = root.optJSONArray("bosses") ?: JSONArray().also { root.put("bosses", it) }
+
+    fun find(id: Int): JSONObject? {
+        val rows = bosses()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            if (row.optInt("id") == id) return row
+        }
+        return null
+    }
+
+    fun name(id: Int): String = find(id)?.optString("name").orEmpty().ifBlank { id.toString() }
+
+    fun save() {
+        val text = unescape(root.toString(2)) + "\n"
+        file.parentFile?.mkdirs()
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(file)) file.writeText(text)
+    }
+
+    fun syncStatistics(api: GameApi): Boolean {
+        val payload = api.obj("GET", "/api/bosses/statistics")
+        val items = payload.optJSONArray("bosses") ?: return false
+        var changed = false
+        val rows = bosses()
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            val id = item.n("bossId") ?: item.n("id") ?: continue
+            val count = item.n("killCount") ?: 0
+            val name = item.optString("nameRu").ifBlank { item.optString("name") }.ifBlank { item.optString("nameEn") }
+            val record = find(id)
+            if (record == null) {
+                val fresh = JSONObject().put("id", id).put("name", name.ifBlank { id.toString() })
+                    .put("killCount", count).put("remaining", JSONArray()).put("unlocked", JSONArray())
+                rows.put(fresh)
+                changed = true
+                continue
+            }
+            val merged = max(record.n("killCount") ?: 0, count)
+            if ((record.n("killCount") ?: 0) != merged) {
+                record.put("killCount", merged)
+                changed = true
+            }
+            if (name.isNotBlank() && record.optString("name") != name) {
+                record.put("name", name)
+                changed = true
+            }
+        }
+        if (changed) save()
+        return changed
+    }
+
+    fun recordKill(id: Int) {
+        val row = find(id) ?: return
+        row.put("killCount", (row.n("killCount") ?: 0) + 1)
+        save()
+    }
+
+    fun applyReward(id: Int, drops: JSONArray): List<String> {
+        val row = find(id) ?: return emptyList()
+        val remaining = row.optJSONArray("remaining") ?: JSONArray().also { row.put("remaining", it) }
+        val unlocked = row.optJSONArray("unlocked") ?: JSONArray().also { row.put("unlocked", it) }
+        val moved = mutableListOf<String>()
+        val dropIndexes = mutableListOf<Int>()
+        for (i in 0 until drops.length()) {
+            val drop = drops.optJSONObject(i) ?: continue
+            if (drop.optString("type") !in tracked) continue
+            if (drop.has("uniqueUnlock") && !drop.optBoolean("uniqueUnlock", true)) continue
+            val index = matchIndex(remaining, drop)
+            if (index < 0) continue
+            dropIndexes.add(index)
+            moved.add(remaining.optJSONObject(index)?.optString("name").orEmpty())
+        }
+        dropIndexes.distinct().sortedDescending().forEach { index ->
+            val item = remaining.optJSONObject(index)
+            if (item != null) unlocked.put(item)
+            remaining.remove(index)
+        }
+        if (moved.isNotEmpty()) save()
+        return moved.filter { it.isNotBlank() }
+    }
+
+    fun syncFromCard(boss: JSONObject): JSONObject {
+        val fresh = progressOf(boss)
+        val id = fresh.optInt("id")
+        val previous = find(id)
+        if (previous != null) {
+            val kills = max(previous.n("killCount") ?: 0, fresh.n("killCount") ?: 0)
+            if (kills > 0 || previous.has("killCount")) fresh.put("killCount", kills)
+            for (key in listOf("floor", "floorNumber", "blockCode", "blockName")) {
+                val value = previous.optString(key)
+                if (value.isNotBlank()) fresh.put(key, previous.opt(key))
+            }
+        }
+        val rows = bosses()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            if (row.optInt("id") == id) {
+                rows.put(i, fresh)
+                save()
+                return fresh
+            }
+        }
+        rows.put(fresh)
+        save()
+        return fresh
+    }
+
+    fun stopReason(id: Int, stop: String): String? {
+        val row = find(id) ?: return null
+        val remaining = row.optJSONArray("remaining")?.length() ?: 0
+        val unlocked = row.optJSONArray("unlocked")?.length() ?: 0
+        val dropsDone = remaining + unlocked > 0 && remaining == 0
+        val levelDone = row.has("isRewardEligible") && !row.optBoolean("isRewardEligible", true)
+        val dropsText = "одежда, оружие, комнаты, питомцы и куски татуировок с этого босса уже открыты"
+        val levelText = "достигнут максимальный уровень награды"
+        return when (stop) {
+            "unique_drops" -> if (dropsDone) dropsText else null
+            "reward_level" -> if (levelDone) levelText else null
+            "either" -> when {
+                dropsDone && levelDone -> "уровень награды и уникальный дроп уже закрыты"
+                dropsDone -> dropsText
+                levelDone -> levelText
+                else -> null
+            }
+            else -> null
+        }
+    }
+}
+
+private fun progressOf(boss: JSONObject): JSONObject {
+    val state = boss.obj("state") ?: JSONObject()
+    val remaining = JSONArray()
+    val unlocked = JSONArray()
+    val mutagens = JSONArray()
+    val stash = JSONArray()
+    var catalyst = false
+    val drops = boss.optJSONArray("possibleDrops") ?: JSONArray()
+    for (i in 0 until drops.length()) {
+        val drop = drops.optJSONObject(i) ?: continue
+        when (val type = drop.optString("type")) {
+            "stash_ingredient" -> {
+                val setId = drop.n("setId") ?: continue
+                val piece = JSONObject().put("setId", setId)
+                drop.n("ingredientId")?.let { piece.put("ingredientId", it) }
+                stash.put(piece)
+            }
+            "mutagen" -> {
+                val label = drop.optString("name").ifBlank {
+                    val kind = drop.optString("mutagenType")
+                    val level = drop.n("mutagenLevel")
+                    if (kind.isNotBlank() && level != null) "Катализатор $kind-$level" else ""
+                }
+                if (label.isNotBlank()) mutagens.put(label)
+            }
+            "activity_item" -> catalyst = true
+            else -> {
+                if (type !in tracked) continue
+                val item = JSONObject().put("type", type).put("name", drop.optString("name"))
+                drop.n("entityId")?.let { item.put("entityId", it) }
+                drop.n("zoneId")?.let { item.put("zoneId", it) }
+                if (drop.obj("playerState")?.optBoolean("unlockedByBoss") == true) unlocked.put(item) else remaining.put(item)
+            }
+        }
+    }
+    val preview = boss.optJSONObject("rewardPreview")
+    val name = boss.optString("nameRu").ifBlank { boss.optString("nameEn") }.ifBlank { boss.optInt("id").toString() }
+    return JSONObject()
+        .put("id", boss.optInt("id"))
+        .put("name", name)
+        .put("nameEn", boss.optString("nameEn"))
+        .put("playerLevel", state.opt("playerLevel"))
+        .put("rewardUntilLevel", boss.opt("rewardUntilLevel"))
+        .put("isRewardEligible", if (state.has("isRewardEligible")) state.opt("isRewardEligible") else JSONObject.NULL)
+        .put("rewardExp", preview.amount("exp"))
+        .put("rewardGold", preview.amount("gold"))
+        .put("rewardPills", preview.amount("pills"))
+        .put("mutagens", mutagens)
+        .put("catalyst", catalyst)
+        .put("stash", stash)
+        .put("remaining", remaining)
+        .put("unlocked", unlocked)
+}
+
+private fun JSONObject?.amount(field: String): Any {
+    val value = this?.n(field) ?: return JSONObject.NULL
+    return value
+}
+
+private fun matchIndex(remaining: JSONArray, drop: JSONObject): Int {
+    val entity = drop.n("entityId")
+    if (entity != null) {
+        for (i in 0 until remaining.length()) {
+            val item = remaining.optJSONObject(i) ?: continue
+            if (item.optString("type") == drop.optString("type") && item.n("entityId") == entity) return i
+        }
+    }
+    val name = drop.optString("name")
+    if (name.isBlank()) return -1
+    val hits = (0 until remaining.length()).filter { index ->
+        val item = remaining.optJSONObject(index) ?: return@filter false
+        item.optString("type") == drop.optString("type") && item.optString("name") == name
+    }
+    return if (hits.size == 1) hits[0] else -1
+}
+
+private fun unescape(text: String): String =
+    Regex("""\\u([0-9a-fA-F]{4})""").replace(text) { it.groupValues[1].toInt(16).toChar().toString() }
+
+fun sleepMs(ms: Long, stopped: () -> Boolean) {
+    var left = ms
+    while (left > 0) {
+        if (stopped()) throw Stopped()
+        val step = minOf(left, 200)
+        Thread.sleep(step)
+        left -= step
+    }
+}
+
+fun extraDelay(minMs: Long, maxMs: Long, stopped: () -> Boolean) {
+    if (maxMs <= 0) return
+    val low = minOf(minMs, maxMs)
+    val high = maxOf(minMs, maxMs)
+    val wait = if (high == low) low else low + (Math.random() * (high - low)).toLong()
+    sleepMs(wait, stopped)
+}
+
+fun parseUtc(value: String?): Long? {
+    if (value.isNullOrBlank()) return null
+    return try {
+        java.time.OffsetDateTime.parse(value.replace("Z", "+00:00")).toInstant().toEpochMilli()
+    } catch (_: Exception) {
+        null
+    }
+}

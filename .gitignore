@@ -1,0 +1,32 @@
+# Secrets — never commit
+token.txt
+**/token.txt
+telegram.json
+**/telegram.json
+init_data.txt
+**/init_data.txt
+telegram.session
+telegram.session-journal
+boss_clicker_fatal.log
+
+# Android build & local
+android/.gradle/
+android/**/build/
+android/local.properties
+android/.idea/
+android/*.iml
+android/*.log
+android/_*
+android/io/
+android/META-INF/
+
+# IDE
+.idea/
+*.iml
+
+# Optional large captures (keep locally)
+*.har
+
+# OS
+.DS_Store
+Thumbs.db

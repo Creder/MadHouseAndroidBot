@@ -1,0 +1,439 @@
+package madhouse.bot.engine.game
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+class Medkits {
+    var left: Int? = null
+    var type: String = "heal_10"
+
+    fun bind(next: String) {
+        if (next == type) return
+        type = next
+        left = null
+    }
+
+    fun remember(quantity: Int?) {
+        if (quantity != null) left = quantity.coerceAtLeast(0)
+    }
+}
+
+fun fight(
+    api: GameApi,
+    db: DropDb,
+    hub: BattleHub,
+    battleId: String,
+    bossId: Int,
+    playerId: Int,
+    invite: String,
+    delayMin: Long,
+    delayMax: Long,
+    medkits: Medkits,
+    damage: MutableMap<Int, Int>,
+    settings: () -> Settings,
+    stopped: () -> Boolean,
+): String {
+    val label = db.name(bossId)
+    hub.name(bossId, label)
+    repairIfBroken(api, stopped)
+    hub.arm(battleId)
+    val started = System.currentTimeMillis()
+    BattleBoard.show(label, null, null, null)
+    try {
+        val outcome = fightLoop(api, db, hub, battleId, bossId, label, playerId, invite, delayMin, delayMax, medkits, damage, settings, stopped)
+        val seconds = (System.currentTimeMillis() - started) / 1000
+        return "$outcome, длился ${seconds / 60}м ${seconds % 60}с, $label"
+    } finally {
+        hub.leave(battleId)
+        BattleBoard.clear()
+    }
+}
+
+private fun postBattle(name: String, battle: JSONObject?, elapsed: String?, playerId: Int?) {
+    BattleBoard.show(name, battle?.n("bossHealth"), battle?.n("bossMaxHealth"), battle?.optJSONArray("participants"))
+}
+
+private fun fightLoop(
+    api: GameApi,
+    db: DropDb,
+    hub: BattleHub,
+    battleId: String,
+    bossId: Int,
+    label: String,
+    playerId: Int,
+    invite: String,
+    delayMin: Long,
+    delayMax: Long,
+    medkits: Medkits,
+    damage: MutableMap<Int, Int>,
+    settings: () -> Settings,
+    stopped: () -> Boolean,
+): String {
+    var toldStop = false
+        var gateAt = 0L
+        while (true) {
+        if (stopped()) throw Stopped()
+        val snap = settings()
+        val battle = api.obj("GET", "/api/bosses/battles/$battleId")
+        postBattle(label, battle, null, playerId)
+        if (battle.optString("status") != "active") {
+            return finish(api, db, hub, battleId, bossId, label, battle.optString("status"), battle, stopped)
+        }
+        if (!inBattle(battle, playerId)) return "тебя нет в этом бою"
+        if (!snap.useMedkits && (battle.n("playerHealth") ?: 1) <= 0) {
+            val ended = hold(api, db, hub, battleId, bossId, label, battle, settings, stopped)
+            if (ended == null) continue
+            return ended
+        }
+        waitCooldown(battle, delayMin, delayMax, stopped)
+        if (snap.useMedkits && snap.preventDeath && !healBefore(api, battleId, battle, bossId, medkits, damage, snap, delayMin, delayMax, stopped)) {
+            continue
+        }
+        if (snap.useMedkits && !snap.preventDeath && (battle.n("playerHealth") ?: 1) <= 0) {
+            if (!drinkOnce(api, battleId, battle, medkits, snap, delayMin, delayMax, stopped)) continue
+        }
+        val result = try {
+            api.obj("POST", "/api/bosses/battles/$battleId/attack", JSONObject().put("operationId", op("combat-attack")))
+        } catch (error: ApiError) {
+            if (error.status == 409 || error.status == 400) return finishFromGet(api, db, hub, battleId, bossId, label, "бой остановлен: $error", stopped)
+            if (error.status == 429) {
+                sleepMs(2000, stopped)
+                continue
+            }
+            throw error
+        }
+        if (result.opt("success") == false) {
+            val err = result.optString("error").ifBlank { "unknown" }
+            if (err == "battle_finished" || err == "battle_not_active") {
+                return finishFromGet(api, db, hub, battleId, bossId, label, "бой остановлен: $err", stopped)
+            }
+            logBattle("удар не прошёл: $err")
+            waitCooldown(result.obj("battle") ?: battle, delayMin, delayMax, stopped)
+            continue
+        }
+        val hit = result.optJSONArray("hits")?.optJSONObject(0)
+        val dmg = hit?.opt("damage")
+        val crit = if (hit?.optBoolean("critical") == true) " крит" else ""
+        logBattle("$label: удар ${dmg ?: "?"}$crit")
+        val done = result.obj("battle") ?: JSONObject()
+        postBattle(label, done, null, playerId)
+        val mode = if (invite == "none") "none" else invite
+        if (mode != "none" && done.optString("status").let { it.isBlank() || it == "active" }) {
+            val hp = done.n("bossHealth")
+            val max = done.n("bossMaxHealth")
+            if (hp != null && max != null && hp * 2 < max) {
+                if (!toldStop) {
+                    logBattle("У босса меньше половины здоровья ($hp/$max), приглашения прекращены")
+                    toldStop = true
+                }
+            } else if (System.currentTimeMillis() >= gateAt) {
+                if (sendInvites(api, battleId, mode)) gateAt = System.currentTimeMillis() + 31_000
+                else gateAt = System.currentTimeMillis() + 2_000
+            }
+        }
+        if (done.optString("status").isNotBlank() && done.optString("status") != "active") {
+            return finish(api, db, hub, battleId, bossId, label, done.optString("status"), done, stopped)
+        }
+    }
+}
+
+private fun finishFromGet(
+    api: GameApi,
+    db: DropDb,
+    hub: BattleHub,
+    battleId: String,
+    bossId: Int,
+    label: String,
+    fallback: String,
+    stopped: () -> Boolean,
+): String {
+    return try {
+        val done = api.obj("GET", "/api/bosses/battles/$battleId")
+        if (done.optString("status") == "active") fallback
+        else finish(api, db, hub, battleId, bossId, label, done.optString("status"), done, stopped)
+    } catch (_: ApiError) {
+        fallback
+    }
+}
+
+private fun finish(
+    api: GameApi,
+    db: DropDb,
+    hub: BattleHub,
+    battleId: String,
+    bossId: Int,
+    label: String,
+    status: String,
+    battle: JSONObject,
+    stopped: () -> Boolean,
+): String {
+    val settled = awaitSettled(hub, battleId, stopped)
+    if (settled != null) PlayerBoard.noteFight(settled)
+    val reward = battle.optJSONObject("reward") ?: settled?.optJSONObject("reward")
+    val drops = reward?.optJSONArray("drops")
+    val health = battle.n("bossHealth") ?: settled?.n("bossHealth")
+    if (status.equals("won", true) || (health != null && health <= 0)) db.recordKill(bossId)
+    val noted = if (drops != null) db.applyReward(bossId, drops) else emptyList()
+    if (noted.isNotEmpty()) {
+        logBattle("В базе отмечено: ${noted.joinToString(", ")}")
+        noteSessionDrops(label, noted)
+    }
+    val guaranteed = reward?.optJSONObject("guaranteed")
+    val bits = mutableListOf<String>()
+    fun addGain(key: String, title: String) {
+        val value = guaranteed?.n(key) ?: return
+        if (value > 0) bits.add("$title +$value")
+    }
+    addGain("experience", "опыт")
+    addGain("gold", "монеты")
+    addGain("pills", "пилюли")
+    addGain("dollar", "баксы")
+    if (noted.isNotEmpty()) bits.add(noted.joinToString(", "))
+    val detail = if (bits.isEmpty()) status else "$status, ${bits.joinToString(", ")}"
+    logMain("Босс $label: бой закончен ($detail)")
+    return "бой закончен: $detail"
+}
+
+private fun awaitSettled(hub: BattleHub, battleId: String, stopped: () -> Boolean): JSONObject? {
+    hub.rewardPayload(battleId)?.let { return it }
+    val deadline = System.currentTimeMillis() + 4_000
+    while (System.currentTimeMillis() < deadline) {
+        if (stopped()) throw Stopped()
+        hub.waitEvent(battleId, 0.4)
+        hub.rewardPayload(battleId)?.let { return it }
+    }
+    return null
+}
+
+private fun hold(
+    api: GameApi,
+    db: DropDb,
+    hub: BattleHub,
+    battleId: String,
+    bossId: Int,
+    label: String,
+    battle: JSONObject,
+    settings: () -> Settings,
+    stopped: () -> Boolean,
+): String? {
+    logBattle("Здоровье 0, аптечки выключены, жду сигнала конца боя")
+    hub.arm(battleId)
+    var askAt = (parseUtc(battle.optString("expiresAtUtc")) ?: (System.currentTimeMillis() + 60_000)) + 2_000
+    try {
+        while (true) {
+            if (settings().useMedkits) {
+                logBattle("Аптечки включены, возвращаюсь в бой")
+                return null
+            }
+            if (hub.takeResync(battleId) || hub.takeBlocked(battleId)) {
+                val found = finishFromGet(api, db, hub, battleId, bossId, label, "", stopped)
+                if (!found.startsWith("бой остановлен") && found.isNotBlank() && "active" !in found) return found
+            }
+            val event = hub.waitEvent(battleId, 0.5)
+            if (event != null) {
+                repeat(3) {
+                    val found = finishFromGet(api, db, hub, battleId, bossId, label, "", stopped)
+                    if (found.contains("бой закончен")) return found
+                    sleepMs(2000, stopped)
+                }
+            }
+            if (System.currentTimeMillis() < askAt) continue
+            logBattle("Спрашиваю результат боя")
+            val found = finishFromGet(api, db, hub, battleId, bossId, label, "", stopped)
+            if (found.contains("бой закончен")) return found
+            askAt = System.currentTimeMillis() + 30_000
+        }
+    } finally {
+        hub.leave(battleId)
+    }
+}
+
+private fun inBattle(battle: JSONObject, playerId: Int): Boolean {
+    if (battle.optString("status") != "active") return false
+    val people = battle.optJSONArray("participants") ?: return false
+    for (i in 0 until people.length()) {
+        if (people.optJSONObject(i)?.optInt("playerId") == playerId) return true
+    }
+    return false
+}
+
+private fun waitCooldown(battle: JSONObject, delayMin: Long, delayMax: Long, stopped: () -> Boolean) {
+    val until = parseUtc(battle.optString("cooldownUntilUtc")) ?: parseUtc(battle.obj("cooldown")?.optString("untilUtc"))
+    if (until != null) sleepMs((until - System.currentTimeMillis()).coerceAtLeast(0), stopped)
+    extraDelay(delayMin, delayMax, stopped)
+}
+
+private fun healBefore(
+    api: GameApi,
+    battleId: String,
+    battle: JSONObject,
+    bossId: Int,
+    medkits: Medkits,
+    damage: MutableMap<Int, Int>,
+    snap: Settings,
+    delayMin: Long,
+    delayMax: Long,
+    stopped: () -> Boolean,
+): Boolean {
+    val maxHit = damage[bossId] ?: api.obj("GET", "/api/bosses/$bossId").n("damageMax")?.also {
+        if (it > 0) {
+            damage[bossId] = it
+            logBattle("Максимальный удар босса $it")
+        }
+    }
+    if (maxHit == null || maxHit <= 0) return true
+    var current = battle
+    repeat(6) {
+        val hp = current.n("playerHealth")
+        if (hp == null || hp > maxHit) return true
+        logBattle("Здоровье $hp, удар босса до $maxHit может убить, пью аптечку")
+        val drank = drinkOnce(api, battleId, current, medkits, snap, delayMin, delayMax, stopped)
+        if (!drank) return false
+        current = api.obj("GET", "/api/bosses/battles/$battleId")
+    }
+    return (current.n("playerHealth") ?: 0) > maxHit
+}
+
+private fun drinkOnce(
+    api: GameApi,
+    battleId: String,
+    battle: JSONObject,
+    medkits: Medkits,
+    snap: Settings,
+    delayMin: Long,
+    delayMax: Long,
+    stopped: () -> Boolean,
+): Boolean {
+    medkits.bind(snap.medkitType)
+    if (medkits.left == null) {
+        val bag = api.obj("GET", "/api/me/bag")
+        var found = 0
+        val items = bag.optJSONArray("combatItems") ?: JSONArray()
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            if (item.optString("type") == medkits.type) found = item.n("quantity") ?: 0
+        }
+        medkits.left = found
+        logBattle("Аптечки в сумке: $found")
+    }
+    if ((medkits.left ?: 0) <= 0) {
+        if (!snap.buyMedkits) {
+            logBattle("Аптечки закончились, докупка выключена")
+            return false
+        }
+        val amount = snap.buyQuantity.coerceIn(1, 100)
+        logBattle("Аптечки закончились, покупаю $amount за золото")
+        val bought = api.obj(
+            "POST",
+            "/api/me/bag/combat-items/buy",
+            JSONObject().put("type", medkits.type).put("currency", "gold").put("quantity", amount).put("operationId", op()),
+        )
+        if (bought.opt("success") == false) {
+            logBattle("не купил аптечку: ${bought.optString("error")}")
+            return false
+        }
+        medkits.remember(bought.obj("item")?.n("quantity") ?: bought.n("quantityPurchased"))
+    }
+    val used = try {
+        api.obj(
+            "POST",
+            "/api/bosses/battles/$battleId/items/use",
+            JSONObject().put("type", medkits.type).put("operationId", op("combat-item-use")),
+        )
+    } catch (error: ApiError) {
+        if (error.status == 429) {
+            sleepMs(2000, stopped)
+            return false
+        }
+        logBattle("аптечка не сработала: $error")
+        return false
+    }
+    if (used.opt("success") == false) {
+        logBattle("аптечка не сработала: ${used.optString("error")}")
+        medkits.left = 0
+        return false
+    }
+    val item = used.obj("itemResult")
+    medkits.remember(item?.n("quantity"))
+    logBattle("Аптечка +${item?.n("healthRestored") ?: "?"}, осталось ${medkits.left}")
+    waitCooldown(used.obj("battle") ?: battle, delayMin, delayMax, stopped)
+    return true
+}
+
+fun repairIfBroken(api: GameApi, stopped: () -> Boolean): Boolean {
+    val payload = api.obj("GET", "/api/clothing/by-category/1")
+    val items = payload.optJSONArray("items") ?: return true
+    var weapon: JSONObject? = null
+    for (i in 0 until items.length()) {
+        val item = items.optJSONObject(i) ?: continue
+        if (item.optBoolean("equipped")) weapon = item
+    }
+    val worn = weapon ?: return true
+    val dura = worn.obj("durability") ?: return true
+    if (!dura.optBoolean("isBroken")) return true
+    val id = worn.n("weaponId") ?: return false
+    logBattle("Чиню ${worn.optString("name")} #$id перед боем")
+    val result = api.obj("POST", "/api/weapons/repair", JSONObject().put("weaponId", id).put("operationId", op()))
+    if (result.opt("success") == false || result.obj("durability")?.optBoolean("isBroken") == true) {
+        logBattle("не починил оружие")
+        return false
+    }
+    logBattle("Починил оружие")
+    return true
+}
+
+private fun sendInvites(api: GameApi, battleId: String, mode: String): Boolean {
+    if (mode == "none") return true
+    if (mode == "clan") {
+        logBattle("Приглашения соклановцам в этом цикле пока как «все друзья» не зову: списка клана в приложении ещё нет")
+        return true
+    }
+    logBattle("Приглашаю друзей в бой")
+    return try {
+        val sent = api.obj(
+            "POST",
+            "/api/bosses/battles/$battleId/invitations/bulk",
+            JSONObject().put("operationId", op()).put("onlyAvailable", true).put("onlyOnline", true),
+        )
+        if (sent.opt("success") == false) {
+            logBattle("не пригласил друзей: ${sent.optString("error")}")
+            true
+        } else {
+            logBattle("Пригласил ${sent.optInt("invitedCount")}, пропустил ${sent.optInt("skippedCount")}")
+            true
+        }
+    } catch (error: ApiError) {
+        if (error.status == 429) false else {
+            logBattle("не пригласил друзей: $error")
+            true
+        }
+    }
+}
+
+data class Settings(
+    val bosses: List<BossPick>,
+    val delayMin: Long,
+    val delayMax: Long,
+    val pollMs: Long,
+    val inviteWaitMs: Long,
+    val acceptFrom: List<String>,
+    val acceptFromInvite: Boolean,
+    val useMedkits: Boolean,
+    val buyMedkits: Boolean,
+    val buyQuantity: Int,
+    val preventDeath: Boolean,
+    val medkitType: String,
+    val workIds: List<Int>,
+    val weapons: List<Int>,
+    val pets: List<Int>,
+    val weaponCurrency: String,
+    val petCurrency: String,
+    val mutagens: Boolean,
+    val mutagenTargets: Map<String, Int>,
+    val befriend: Boolean,
+    val dice: madhouse.bot.data.DiceSettings = madhouse.bot.data.DiceSettings(),
+    val statUpgrades: madhouse.bot.data.StatUpgradeSettings = madhouse.bot.data.StatUpgradeSettings(),
+    val pvp: madhouse.bot.data.PvpSettings = madhouse.bot.data.PvpSettings(),
+)
+
+data class BossPick(val name: String, val stop: String, val approach: String, val invite: String)
