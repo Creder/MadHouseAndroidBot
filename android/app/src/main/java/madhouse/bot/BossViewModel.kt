@@ -6,92 +6,107 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import madhouse.bot.auth.hasGameAuthSetup
 import madhouse.bot.data.BattleSnapshot
 import madhouse.bot.data.BossRow
-import madhouse.bot.engine.BotEngine
-import madhouse.bot.engine.EngineBridge
-import madhouse.bot.engine.game.GameApi
-import madhouse.bot.engine.game.PlayerBoard
-import madhouse.bot.engine.game.PlayerCard
-import madhouse.bot.engine.game.readPlayer
-import madhouse.bot.engine.game.refreshStash
-import madhouse.bot.engine.game.scanBosses
-import madhouse.bot.engine.game.scanGear
-import madhouse.bot.engine.game.parseStatProgressFromMe
-import madhouse.bot.engine.game.scanWorks
 import madhouse.bot.data.BossStashLink
 import madhouse.bot.data.BossStore
+import madhouse.bot.data.BossUiState
+import madhouse.bot.data.DiceSettings
 import madhouse.bot.data.FloorGroup
 import madhouse.bot.data.GearItem
 import madhouse.bot.data.GlobalSettings
-import madhouse.bot.data.DiceSettings
 import madhouse.bot.data.PvpSettings
-import madhouse.bot.data.StatUpgradeProgress
-import madhouse.bot.data.StatUpgradeSettings
-import madhouse.bot.auth.hasGameAuthSetup
 import madhouse.bot.data.SetupSnapshot
 import madhouse.bot.data.StashSet
+import madhouse.bot.data.StatUpgradeProgress
+import madhouse.bot.data.StatUpgradeSettings
 import madhouse.bot.data.TelegramFields
 import madhouse.bot.data.WorkFloor
 import madhouse.bot.data.groupBosses
 import madhouse.bot.data.groupWorks
+import madhouse.bot.engine.BotEngine
+import madhouse.bot.engine.EngineBridge
+import madhouse.bot.engine.LogChannel
+import madhouse.bot.engine.game.GameApi
+import madhouse.bot.engine.game.PlayerBoard
+import madhouse.bot.engine.game.PlayerCard
+import madhouse.bot.engine.game.parseStatProgressFromMe
+import madhouse.bot.engine.game.readPlayer
+import madhouse.bot.engine.game.refreshStash
+import madhouse.bot.engine.game.scanBosses
+import madhouse.bot.engine.game.scanGear
+import madhouse.bot.engine.game.scanWorks
 import madhouse.bot.service.BotService
+import madhouse.bot.ui.BossCatalogScanner
 
 class BossViewModel(application: Application) : AndroidViewModel(application) {
     private val store = BossStore(application.applicationContext)
 
-    private val floorsFlow = kotlinx.coroutines.flow.MutableStateFlow<List<FloorGroup>>(emptyList())
-    private val worksFlow = kotlinx.coroutines.flow.MutableStateFlow<List<WorkFloor>>(emptyList())
-    private val stashFlow = kotlinx.coroutines.flow.MutableStateFlow<List<StashSet>>(emptyList())
-    private val stashLinksFlow = kotlinx.coroutines.flow.MutableStateFlow<List<BossStashLink>>(emptyList())
-    private val mutagenOnFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
-    private val mutagenTargetsFlow = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Int>>(emptyMap())
-    private val gearFlow = kotlinx.coroutines.flow.MutableStateFlow<List<GearItem>>(emptyList())
-    private val upgradeWeaponCurrencyFlow = kotlinx.coroutines.flow.MutableStateFlow("gold")
-    private val upgradePetCurrencyFlow = kotlinx.coroutines.flow.MutableStateFlow("gold")
-    private val scanningWorksFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
-    private val scanningStashFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
-    private val scanningBossesFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
-    private val scanningGearFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
-    private val diceFlow = kotlinx.coroutines.flow.MutableStateFlow(DiceSettings())
-    private val statUpgradesFlow = kotlinx.coroutines.flow.MutableStateFlow(StatUpgradeSettings())
-    private val statProgressFlow = kotlinx.coroutines.flow.MutableStateFlow(StatUpgradeProgress())
-    private val pvpFlow = kotlinx.coroutines.flow.MutableStateFlow(PvpSettings())
-    private val settingsFlow = kotlinx.coroutines.flow.MutableStateFlow(GlobalSettings())
-    private val messageFlow = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
-    private val toastFlow = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
-    private val setupFlow = kotlinx.coroutines.flow.MutableStateFlow(SetupSnapshot())
+    private val _uiState = MutableStateFlow(BossUiState())
+    val uiState: StateFlow<BossUiState> = _uiState.asStateFlow()
 
-    val floors: StateFlow<List<FloorGroup>> = floorsFlow
-    val works: StateFlow<List<WorkFloor>> = worksFlow
-    val stashSets: StateFlow<List<StashSet>> = stashFlow
-    val stashLinks: StateFlow<List<BossStashLink>> = stashLinksFlow
-    val mutagensEnabled: StateFlow<Boolean> = mutagenOnFlow
-    val mutagenTargets: StateFlow<Map<String, Int>> = mutagenTargetsFlow
-    val gear: StateFlow<List<GearItem>> = gearFlow
-    val upgradeWeaponCurrency: StateFlow<String> = upgradeWeaponCurrencyFlow
-    val upgradePetCurrency: StateFlow<String> = upgradePetCurrencyFlow
+    private val scanningWorksFlow = MutableStateFlow(false)
+    private val scanningStashFlow = MutableStateFlow(false)
+    private val scanningBossesFlow = MutableStateFlow(false)
+    private val scanningGearFlow = MutableStateFlow(false)
+    private val toastFlow = MutableStateFlow<String?>(null)
+
+    val floors: StateFlow<List<FloorGroup>> = uiState
+        .map { it.floors }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val works: StateFlow<List<WorkFloor>> = uiState
+        .map { it.works }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val stashSets: StateFlow<List<StashSet>> = uiState
+        .map { it.stashSets }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val stashLinks: StateFlow<List<BossStashLink>> = uiState
+        .map { it.stashLinks }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val mutagensEnabled: StateFlow<Boolean> = uiState
+        .map { it.mutagensEnabled }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val mutagenTargets: StateFlow<Map<String, Int>> = uiState
+        .map { it.mutagenTargets }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    val gear: StateFlow<List<GearItem>> = uiState
+        .map { it.gear }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val upgradeWeaponCurrency: StateFlow<String> = uiState
+        .map { it.upgradeWeaponCurrency }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "gold")
+    val upgradePetCurrency: StateFlow<String> = uiState
+        .map { it.upgradePetCurrency }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "gold")
     val scanningWorks: StateFlow<Boolean> = scanningWorksFlow
     val scanningStash: StateFlow<Boolean> = scanningStashFlow
     val scanningBosses: StateFlow<Boolean> = scanningBossesFlow
     val scanningGear: StateFlow<Boolean> = scanningGearFlow
-    val settings: StateFlow<GlobalSettings> = settingsFlow
-    val message: StateFlow<String?> = messageFlow
+    val settings: StateFlow<GlobalSettings> = uiState
+        .map { it.settings }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GlobalSettings())
+    val message: StateFlow<String?> = uiState
+        .map { it.message }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val battle: StateFlow<BattleSnapshot> = EngineBridge.battle
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BattleSnapshot())
     val mainLog: StateFlow<List<String>> = EngineBridge.logs
         .map { rows ->
             rows
-                .filter { it.first == "Main" || it.first == "Friend" }
+                .filter { it.first == LogChannel.Main || it.first == LogChannel.Friend }
                 .map { (channel, text) ->
-                    if (channel == "Friend") "Друзья: $text" else text
+                    if (channel == LogChannel.Friend) "Друзья: $text" else text
                 }
                 .takeLast(80)
         }
@@ -99,35 +114,45 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     val bossLog: StateFlow<List<String>> = EngineBridge.logs
         .map { rows ->
             rows
-                .filter { it.first == "Battle" || it.first == "Drop" }
+                .filter { it.first == LogChannel.Battle || it.first == LogChannel.Drop }
                 .map { (channel, text) ->
-                    if (channel == "Drop") "Награда: $text" else text
+                    if (channel == LogChannel.Drop) "Награда: $text" else text
                 }
                 .takeLast(80)
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val workLog: StateFlow<List<String>> = EngineBridge.logs
-        .map { rows -> rows.filter { it.first == "Work" }.map { it.second }.takeLast(40) }
+        .map { rows -> rows.filter { it.first == LogChannel.Work }.map { it.second }.takeLast(40) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val mutagenLog: StateFlow<List<String>> = EngineBridge.logs
-        .map { rows -> rows.filter { it.first == "Mutagen" }.map { it.second }.takeLast(40) }
+        .map { rows -> rows.filter { it.first == LogChannel.Mutagen }.map { it.second }.takeLast(40) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val gearLog: StateFlow<List<String>> = EngineBridge.logs
-        .map { rows -> rows.filter { it.first == "Gear" }.map { it.second }.takeLast(40) }
+        .map { rows -> rows.filter { it.first == LogChannel.Gear }.map { it.second }.takeLast(40) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val diceLog: StateFlow<List<String>> = EngineBridge.logs
-        .map { rows -> rows.filter { it.first == "Dice" }.map { it.second }.takeLast(40) }
+        .map { rows -> rows.filter { it.first == LogChannel.Dice }.map { it.second }.takeLast(40) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val pvpLog: StateFlow<List<String>> = EngineBridge.logs
-        .map { rows -> rows.filter { it.first == "Pvp" }.map { it.second }.takeLast(40) }
+        .map { rows -> rows.filter { it.first == LogChannel.Pvp }.map { it.second }.takeLast(40) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val sessionDrops: StateFlow<List<String>> = EngineBridge.sessionDrops
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val diceSettings: StateFlow<DiceSettings> = diceFlow
-    val statUpgrades: StateFlow<StatUpgradeSettings> = statUpgradesFlow
-    val statProgress: StateFlow<StatUpgradeProgress> = statProgressFlow
-    val pvpSettings: StateFlow<PvpSettings> = pvpFlow
-    val setup: StateFlow<SetupSnapshot> = setupFlow
+    val diceSettings: StateFlow<DiceSettings> = uiState
+        .map { it.diceSettings }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DiceSettings())
+    val statUpgrades: StateFlow<StatUpgradeSettings> = uiState
+        .map { it.statUpgrades }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StatUpgradeSettings())
+    val statProgress: StateFlow<StatUpgradeProgress> = uiState
+        .map { it.statProgress }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StatUpgradeProgress())
+    val pvpSettings: StateFlow<PvpSettings> = uiState
+        .map { it.pvpSettings }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PvpSettings())
+    val setup: StateFlow<SetupSnapshot> = uiState
+        .map { it.setup }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SetupSnapshot())
     val player: StateFlow<PlayerCard> = PlayerBoard.card
     val engineRunning: StateFlow<Boolean> = EngineBridge.engineRunning
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
@@ -145,7 +170,15 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
         false,
     )
 
+    private lateinit var catalogScanner: BossCatalogScanner
+
     init {
+        catalogScanner = BossCatalogScanner(
+            scope = viewModelScope,
+            application = getApplication(),
+            reload = { reload() },
+            onToast = { toastFlow.value = it },
+        )
         reload()
         viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
@@ -159,22 +192,22 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
                 val running = EngineBridge.engineRunning.value
                 if (running || wasRunning) {
                     if (store.refreshProgress()) {
-                        floorsFlow.value = groupBosses(store.rows)
+                        _uiState.update { it.copy(floors = groupBosses(store.rows)) }
                     }
                     if (store.refreshWorks()) {
-                        worksFlow.value = groupWorks(store.works)
+                        _uiState.update { it.copy(works = groupWorks(store.works)) }
                     }
                     if (store.refreshStashLinks()) {
-                        stashLinksFlow.value = store.stashLinks
+                        _uiState.update { it.copy(stashLinks = store.stashLinks) }
                     }
                     if (store.refreshGear()) {
-                        gearFlow.value = store.gear
+                        _uiState.update { it.copy(gear = store.gear) }
                     }
                     if (store.refreshStatProgress()) {
-                        statProgressFlow.value = store.statProgress
+                        _uiState.update { it.copy(statProgress = store.statProgress) }
                     }
                     if (store.refreshDicePaidCount()) {
-                        diceFlow.value = store.diceSettings
+                        _uiState.update { it.copy(diceSettings = store.diceSettings) }
                     }
                 }
                 wasRunning = running
@@ -185,26 +218,32 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
 
     fun reload() {
         store.reload()
-        floorsFlow.value = groupBosses(store.rows)
-        worksFlow.value = groupWorks(store.works)
-        stashFlow.value = store.stashSets
-        stashLinksFlow.value = store.stashLinks
-        mutagenOnFlow.value = store.mutagensEnabled
-        mutagenTargetsFlow.value = store.mutagenTargets
-        gearFlow.value = store.gear
-        upgradeWeaponCurrencyFlow.value = store.upgradeWeaponCurrency
-        upgradePetCurrencyFlow.value = store.upgradePetCurrency
-        diceFlow.value = store.diceSettings
-        statUpgradesFlow.value = store.statUpgrades
-        statProgressFlow.value = store.statProgress
-        pvpFlow.value = store.pvpSettings
-        settingsFlow.value = store.settings
-        messageFlow.value = store.message
-        setupFlow.value = store.readSetupSnapshot()
+        syncFromStore()
+    }
+
+    private fun syncFromStore(setup: SetupSnapshot? = null) {
+        _uiState.value = BossUiState(
+            floors = groupBosses(store.rows),
+            works = groupWorks(store.works),
+            stashSets = store.stashSets,
+            stashLinks = store.stashLinks,
+            mutagensEnabled = store.mutagensEnabled,
+            mutagenTargets = store.mutagenTargets,
+            gear = store.gear,
+            upgradeWeaponCurrency = store.upgradeWeaponCurrency,
+            upgradePetCurrency = store.upgradePetCurrency,
+            diceSettings = store.diceSettings,
+            statUpgrades = store.statUpgrades,
+            statProgress = store.statProgress,
+            pvpSettings = store.pvpSettings,
+            settings = store.settings,
+            message = store.message,
+            setup = setup ?: store.readSetupSnapshot(),
+        )
     }
 
     private fun refreshSetup() {
-        setupFlow.value = store.readSetupSnapshot()
+        _uiState.update { it.copy(setup = store.readSetupSnapshot()) }
     }
 
     fun clearToast() {
@@ -316,12 +355,12 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setWorkEnabled(id: Int, enabled: Boolean) {
         store.setWorkEnabled(id, enabled)
-        worksFlow.value = groupWorks(store.works)
+        _uiState.update { it.copy(works = groupWorks(store.works)) }
     }
 
     fun setBefriend(value: Boolean) {
         store.setBefriend(value)
-        settingsFlow.value = store.settings
+        _uiState.update { it.copy(settings = store.settings) }
     }
 
     private fun refreshPlayer() {
@@ -345,79 +384,66 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun scanWorksNow() = scanCatalog(scanningWorksFlow) {
+    fun scanWorksNow() = catalogScanner.run(scanningWorksFlow) {
         scanWorks(getApplication())
     }
 
-    fun refreshStashNow(announce: Boolean = true) = scanCatalog(scanningStashFlow, announce) {
+    fun refreshStashNow(announce: Boolean = true) = catalogScanner.run(scanningStashFlow, announce) {
         refreshStash(getApplication())
     }
 
-    fun scanBossesNow() = scanCatalog(scanningBossesFlow) {
+    fun scanBossesNow() = catalogScanner.run(scanningBossesFlow) {
         scanBosses(getApplication())
     }
 
-    fun scanGearNow() = scanCatalog(scanningGearFlow) {
+    fun scanGearNow() = catalogScanner.run(scanningGearFlow) {
         scanGear(getApplication())
-    }
-
-    private fun scanCatalog(
-        flag: kotlinx.coroutines.flow.MutableStateFlow<Boolean>,
-        announce: Boolean = true,
-        job: () -> String,
-    ) {
-        if (flag.value) return
-        flag.value = true
-        viewModelScope.launch(Dispatchers.IO) {
-            val line = try {
-                job()
-            } catch (error: Exception) {
-                error.message ?: "Скан не завершился"
-            }
-            withContext(Dispatchers.Main) {
-                reload()
-                if (announce || !line.startsWith("Заначки:")) toastFlow.value = line
-                flag.value = false
-            }
-        }
     }
 
     fun setGearPicked(kind: String, id: Int, picked: Boolean) {
         store.setGearPicked(kind, id, picked)
-        gearFlow.value = store.gear
+        _uiState.update { it.copy(gear = store.gear) }
     }
 
     fun setUpgradeCurrency(kind: String, currency: String) {
         store.setUpgradeCurrency(kind, currency)
-        gearFlow.value = store.gear
-        upgradeWeaponCurrencyFlow.value = store.upgradeWeaponCurrency
-        upgradePetCurrencyFlow.value = store.upgradePetCurrency
+        _uiState.update {
+            it.copy(
+                gear = store.gear,
+                upgradeWeaponCurrency = store.upgradeWeaponCurrency,
+                upgradePetCurrency = store.upgradePetCurrency,
+            )
+        }
     }
 
     fun setMutagens(enabled: Boolean, targets: Map<String, Int>) {
         store.setMutagens(enabled, targets)
-        mutagenOnFlow.value = store.mutagensEnabled
-        mutagenTargetsFlow.value = store.mutagenTargets
+        _uiState.update {
+            it.copy(
+                mutagensEnabled = store.mutagensEnabled,
+                mutagenTargets = store.mutagenTargets,
+            )
+        }
     }
 
     fun setDiceSettings(value: DiceSettings) {
         store.setDiceSettings(value)
-        diceFlow.value = store.diceSettings
+        _uiState.update { it.copy(diceSettings = store.diceSettings) }
     }
 
     fun setStatUpgrades(value: StatUpgradeSettings) {
         store.setStatUpgrades(value)
-        statUpgradesFlow.value = store.statUpgrades
+        _uiState.update { it.copy(statUpgrades = store.statUpgrades) }
     }
 
     fun setPvpSettings(value: PvpSettings) {
         store.setPvpSettings(value)
-        pvpFlow.value = store.pvpSettings
+        _uiState.update { it.copy(pvpSettings = store.pvpSettings) }
     }
 
     fun reloadStatProgress() {
         store.refreshStatProgress()
-        statProgressFlow.value = store.statProgress
+        _uiState.update { it.copy(statProgress = store.statProgress) }
     }
 
     fun fetchStatProgressFromServer() = viewModelScope.launch(Dispatchers.IO) {
@@ -438,7 +464,7 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
             }
             store.writeStatProgress(snapshot)
             withContext(Dispatchers.Main) {
-                statProgressFlow.value = store.statProgress
+                _uiState.update { it.copy(statProgress = store.statProgress) }
                 toastFlow.value = "Счётчики статов обновлены"
             }
         } catch (error: Exception) {
@@ -450,29 +476,29 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateBoss(row: BossRow) {
         store.updateBoss(row.id, row.enabled, row.approach, row.invite, row.stop)
-        floorsFlow.value = groupBosses(store.rows)
+        _uiState.update { it.copy(floors = groupBosses(store.rows)) }
     }
 
     fun updateSettings(value: GlobalSettings) {
         store.updateSettings(value)
-        settingsFlow.value = store.settings
+        _uiState.update { it.copy(settings = store.settings) }
     }
 
     fun startBot() {
         reload()
         if (queueCount == 0) {
             val text = "Сначала включи «В очереди» у босса и нажми Сохранить"
-            EngineBridge.postLog("Main", text)
+            EngineBridge.postLog(LogChannel.Main, text)
             toastFlow.value = text
             return
         }
         if (!hasGameAuthSetup(getApplication<Application>().filesDir)) {
             val text = "В Настройках укажи Telegram (api_id, api_hash) или вставь ключ игры"
-            EngineBridge.postLog("Main", text)
+            EngineBridge.postLog(LogChannel.Main, text)
             toastFlow.value = text
             return
         }
-        EngineBridge.postLog("Main", "Старт… Оставь приложение на экране, если Telegram попросит код")
+        EngineBridge.postLog(LogChannel.Main, "Старт… Оставь приложение на экране, если Telegram попросит код")
         BotService.start(getApplication())
         toastFlow.value = "Служба запущена — смотри журнал ниже"
     }
