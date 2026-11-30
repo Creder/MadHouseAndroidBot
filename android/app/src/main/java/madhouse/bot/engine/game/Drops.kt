@@ -2,6 +2,7 @@ package madhouse.bot.engine.game
 
 import madhouse.bot.data.JsonFiles
 import madhouse.bot.engine.EngineBridge
+import madhouse.bot.engine.LogChannel
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -9,14 +10,14 @@ import kotlin.math.max
 
 private val tracked = setOf("clothing_item", "weapon", "room", "pet", "ornament")
 
-fun logMain(text: String) = EngineBridge.postLog("Main", text)
-fun logBattle(text: String) = EngineBridge.postLog("Battle", text)
-fun logWork(text: String) = EngineBridge.postLog("Work", text)
-fun logGear(text: String) = EngineBridge.postLog("Gear", text)
-fun logFriend(text: String) = EngineBridge.postLog("Friend", text)
-fun logMutagen(text: String) = EngineBridge.postLog("Mutagen", text)
-fun logDice(text: String) = EngineBridge.postLog("Dice", text)
-fun logPvp(text: String) = EngineBridge.postLog("Pvp", text)
+fun logMain(text: String) = EngineBridge.postLog(LogChannel.Main, text)
+fun logBattle(text: String) = EngineBridge.postLog(LogChannel.Battle, text)
+fun logWork(text: String) = EngineBridge.postLog(LogChannel.Work, text)
+fun logGear(text: String) = EngineBridge.postLog(LogChannel.Gear, text)
+fun logFriend(text: String) = EngineBridge.postLog(LogChannel.Friend, text)
+fun logMutagen(text: String) = EngineBridge.postLog(LogChannel.Mutagen, text)
+fun logDice(text: String) = EngineBridge.postLog(LogChannel.Dice, text)
+fun logPvp(text: String) = EngineBridge.postLog(LogChannel.Pvp, text)
 fun logDrop(text: String) = EngineBridge.postSessionDrop(text)
 
 fun noteSessionDrops(bossName: String, names: List<String>) {

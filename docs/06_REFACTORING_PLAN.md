@@ -48,13 +48,14 @@
 - **2.1 сделано:** `BossDatabaseRepository` (merge, refreshProgress, stash links), `WorksGearRepository` (works/stash/gear load+refresh), `ConfigRepository.parseMutagens` / `parseSideActivities`; `BossStore` — оркестрация + auth/import/stat_progress.
 - **UI** → `ui/tabs/*`, `ui/SettingsSheet.kt`, короткий `BossScreen`.
 - **2.2 сделано:** все вкладки в `ui/tabs/*`, боссы в `ui/boss/*`, `BossScreen` только координатор; `SideScreens.kt` удалён.
-- **BossViewModel** → один `BossUiState` или Flow из store; сканы в use-case.
+- **2.3 сделано:** `BossUiState` + единый `_uiState` во ViewModel; сканы в `BossCatalogScanner`.
+- **BossViewModel** → при желании UI может перейти на `uiState` напрямую (сейчас — производные `StateFlow`).
 
 ## Фаза 3 — По необходимости
 
 - `EngineRuntime` вместо глобальных `object` (опционально).
 - Подпакеты `engine/network`, `realtime`, `loop`, `domain`.
-- Enum `LogChannel` в `EngineBridge`.
+- ~~Enum `LogChannel` в `EngineBridge`.~~ **сделано** — типизированные каналы журнала.
 
 ## Фаза 4 — Опционально
 
