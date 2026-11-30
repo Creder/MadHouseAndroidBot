@@ -28,7 +28,7 @@ madhouse.bot/
   engine/     BotEngine, EngineBridge
   engine/game/  GameApi, BossRunner, BattleHub, Combat, Sides, Drops, …
   service/    BotService
-  ui/         BossScreen, SideScreens
+  ui/         BossScreen, SideScreens, tabs/, boss/, settings/, components/
 ```
 
 Контракты UI ↔ worker: [02_ENGINE_UI_CONTRACTS.md](02_ENGINE_UI_CONTRACTS.md).
