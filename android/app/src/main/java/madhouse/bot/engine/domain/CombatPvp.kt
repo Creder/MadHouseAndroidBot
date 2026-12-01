@@ -58,6 +58,11 @@ fun runPvpAfterBoss(
         return
     }
     hub = refillEnergyWithPillQuota(api, hub, settings, quotaFile, stopped) ?: return
+    refreshPlayerStatsIfNeeded(api)
+    if (playerMaxHealthForPvp() == null) {
+        logPvp("PVP: нет maxHealth игрока — открой «Персонаж» или дождись чтения /api/me при старте")
+        return
+    }
     val energyLeft = hub.optJSONObject("energy")?.optInt("current", 0) ?: 0
     if (energyLeft <= 0) {
         if (settings.buyEnergyPills && pvpRefillQuotaLeft(quotaFile) <= 0) {
@@ -222,12 +227,23 @@ private fun JSONObject.copyEnergy(next: JSONObject?): JSONObject {
     return clone
 }
 
-private fun playerMaxHealth(hub: JSONObject): Int {
-    val fighter = hub.optJSONObject("fighter")
-    val fromFighter = fighter?.optInt("maxHealth", 0)?.takeIf { it > 0 }
-        ?: fighter?.n("maxHealth")
-    if (fromFighter != null && fromFighter > 0) return fromFighter
-    return hub.optInt("maxHealth", 0).takeIf { it > 0 } ?: 1
+private fun refreshPlayerStatsIfNeeded(api: GameApi) {
+    if (playerMaxHealthForPvp() != null) return
+    try {
+        EngineRuntime.player.publish(readPlayer(api.obj("GET", "/api/me")))
+    } catch (_: Exception) {
+    }
+}
+
+/** Max HP игрока с `/api/me` (карточка на UI), не из кандидатов. */
+private fun playerMaxHealthForPvp(): Int? {
+    val fromCard = EngineRuntime.player.card.value.stats
+        .firstOrNull { it.first == "Здоровье" }
+        ?.second
+    if (fromCard != null && fromCard > 0L) {
+        return fromCard.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+    return null
 }
 
 /** Удар с учётом крита (aggression×5, как в бою). */
@@ -235,8 +251,9 @@ private fun opponentMaxHit(fighter: JSONObject, crit: Boolean): Long {
     val aggression = fighter.n("aggression")?.toLong() ?: 0L
     val baseHit = aggression * 5
     if (!crit) return baseHit
-    val critMult = fighter.optDouble("criticalDamageMultiplier", 2.0)
-    return (baseHit * critMult).toLong()
+    val critMult = fighter.optDouble("criticalDamageMultiplier", 0.0)
+    val mult = if (critMult > 0.0) critMult else 2.0
+    return (baseHit * mult).toLong()
 }
 
 /** Не берём того, кто может убить одним критом при полном HP. */
@@ -252,7 +269,7 @@ private fun survivesOpponentCrit(fighter: JSONObject, playerMaxHp: Int): Boolean
 }
 
 private fun pickCandidate(hub: JSONObject, myRating: Int): JSONObject? {
-    val playerMaxHp = playerMaxHealth(hub)
+    val playerMaxHp = playerMaxHealthForPvp() ?: return null
     val items = hub.optJSONArray("candidates") ?: return null
     val tier30 = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
         .filter { it.optJSONObject("reward")?.optInt("combatRating", 0) == 30 }
