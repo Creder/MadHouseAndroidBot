@@ -2,6 +2,7 @@ package madhouse.bot.ui.boss
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,9 +32,11 @@ import madhouse.bot.ui.fmtCount
 @Composable
 fun BattleBar(
     battle: BattleSnapshot,
+    myNickname: String,
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
+    val myName = myNickname.trim()
     val active = battle.active
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -87,36 +90,62 @@ fun BattleBar(
                         ) {
                             battle.participants.forEach { person ->
                                 val wounded = person.health == 0
+                                val isSelf = myName.isNotEmpty() &&
+                                    person.name.equals(myName, ignoreCase = true)
                                 val dmg = person.damageDealt?.let { ", урон ${fmtCount(it.toLong())}" }.orEmpty()
                                 val leader = if (person.leader) ", лидер" else ""
                                 val suffix = buildString {
+                                    if (isSelf) append(", ты")
                                     if (wounded) append(", ранен")
                                     append(dmg)
                                     append(leader)
                                 }
-                                val lineColor = if (wounded) {
-                                    MaterialTheme.colorScheme.onErrorContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
+                                val shape = RoundedCornerShape(6.dp)
+                                val lineColor = when {
+                                    wounded -> MaterialTheme.colorScheme.onErrorContainer
+                                    isSelf -> MaterialTheme.colorScheme.onPrimaryContainer
+                                    else -> MaterialTheme.colorScheme.onSurface
                                 }
+                                val rowBackground = Modifier.then(
+                                    when {
+                                        wounded -> Modifier.background(
+                                            MaterialTheme.colorScheme.errorContainer,
+                                            shape,
+                                        )
+                                        isSelf -> Modifier.background(
+                                            MaterialTheme.colorScheme.primaryContainer,
+                                            shape,
+                                        )
+                                        else -> Modifier
+                                    },
+                                )
+                                val rowBorder = if (isSelf) {
+                                    Modifier.border(
+                                        2.dp,
+                                        MaterialTheme.colorScheme.primary,
+                                        shape,
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                                val padded = isSelf || wounded
                                 Text(
                                     text = "  · ${person.name}$suffix",
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(vertical = 2.dp)
-                                        .then(
-                                            if (wounded) {
-                                                Modifier.background(
-                                                    MaterialTheme.colorScheme.errorContainer,
-                                                    RoundedCornerShape(6.dp),
-                                                )
-                                            } else {
-                                                Modifier
-                                            },
-                                        )
-                                        .padding(horizontal = if (wounded) 8.dp else 0.dp, vertical = 4.dp),
+                                        .then(rowBackground)
+                                        .then(rowBorder)
+                                        .padding(
+                                            horizontal = if (padded) 8.dp else 0.dp,
+                                            vertical = 4.dp,
+                                        ),
                                     color = lineColor,
-                                    fontWeight = if (wounded) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontWeight = if (isSelf || wounded) {
+                                        FontWeight.SemiBold
+                                    } else {
+                                        FontWeight.Normal
+                                    },
                                 )
                             }
                         }

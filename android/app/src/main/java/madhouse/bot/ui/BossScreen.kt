@@ -182,6 +182,7 @@ fun BossScreen(viewModel: BossViewModel) {
             if (pagerState.currentPage == 1) {
                 BattleBar(
                     battle = battle,
+                    myNickname = player.nickname,
                     expanded = showBattle,
                     onToggle = { showBattle = !showBattle },
                 )
