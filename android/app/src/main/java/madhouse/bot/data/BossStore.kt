@@ -224,6 +224,12 @@ class BossStore(private val context: Context) {
         writeConfig()
     }
 
+    fun clearBossQueue() {
+        if (rows.none { it.enabled }) return
+        rows = rows.map { it.copy(enabled = false) }
+        writeConfig()
+    }
+
     fun updateSettings(next: GlobalSettings) {
         settings = next.copy(buyQuantity = next.buyQuantity.coerceIn(1, 100))
         writeConfig()

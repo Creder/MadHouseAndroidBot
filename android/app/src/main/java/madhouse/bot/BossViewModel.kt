@@ -425,6 +425,14 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(floors = groupBosses(store.rows)) }
     }
 
+    fun clearBossQueue() {
+        val had = queueCount
+        if (had == 0) return
+        store.clearBossQueue()
+        _uiState.update { it.copy(floors = groupBosses(store.rows)) }
+        toastFlow.value = "Очередь сброшена ($had)"
+    }
+
     fun updateSettings(value: GlobalSettings) {
         store.updateSettings(value)
         _uiState.update { it.copy(settings = store.settings) }

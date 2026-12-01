@@ -71,6 +71,7 @@ fun BossList(
     onGlobals: () -> Unit,
     onBoss: (BossRow) -> Unit,
 ) {
+    var confirmClearQueue by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -101,20 +102,61 @@ fun BossList(
                 )
                 Text("Заявка в друзья после боя")
             }
-            Text(
-                buildString {
-                    append("В очереди: ")
-                    append(queueCount)
-                    if (queueCount > 0) {
-                        append(" · уник. дроп осталось: ")
-                        append(queueUniqueRemaining)
-                    }
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 4.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    buildString {
+                        append("В очереди: ")
+                        append(queueCount)
+                        if (queueCount > 0) {
+                            append(" · уник. дроп осталось: ")
+                            append(queueUniqueRemaining)
+                        }
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { confirmClearQueue = true },
+                    enabled = queueCount > 0,
+                ) {
+                    Text("Сбросить очередь")
+                }
+            }
+            if (confirmClearQueue) {
+                AlertDialog(
+                    onDismissRequest = { confirmClearQueue = false },
+                    title = { Text("Сбросить очередь?") },
+                    text = {
+                        Text(
+                            "Снимется «В очереди» у всех боссов ($queueCount). " +
+                                "Текущий бой, если идёт, доиграет; новых боссов бот не возьмёт. " +
+                                "Подход и друзья у каждого босса сохранятся.",
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                viewModel.clearBossQueue()
+                                confirmClearQueue = false
+                            },
+                        ) {
+                            Text("Сбросить")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { confirmClearQueue = false }) {
+                            Text("Отмена")
+                        }
+                    },
+                )
+            }
             ChannelJournal(
                 title = "Бои и награды",
                 lines = bossLog,

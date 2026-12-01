@@ -103,7 +103,7 @@ class BossRunner(private val context: Context) {
                         onDayTracked = { pvpEnergyRefillDay = it },
                     )
                     val order = enabled(db, settings)
-                    if (order.isEmpty()) {
+                    if (order.isEmpty() && current == null) {
                         logMain("Никого в очереди. В карточке босса включи «В очереди» и Сохранить.")
                         sleepMs(settings.pollMs, stopped)
                         continue
