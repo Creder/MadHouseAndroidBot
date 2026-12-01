@@ -1,12 +1,17 @@
 package madhouse.bot.ui.boss
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -21,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import madhouse.bot.data.BattleSnapshot
+import madhouse.bot.ui.fmtCount
 
 @Composable
 fun BattleBar(
@@ -60,7 +66,11 @@ fun BattleBar(
             AnimatedVisibility(expanded) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     if (battle.bossHealth != null && battle.bossMaxHealth != null) {
-                        Text("Здоровье босса: ${battle.bossHealth} / ${battle.bossMaxHealth}")
+                        Text(
+                            "Здоровье босса: ${fmtCount(battle.bossHealth.toLong())} / ${
+                                fmtCount(battle.bossMaxHealth.toLong())
+                            }",
+                        )
                     }
                     if (!battle.elapsedLabel.isNullOrBlank()) {
                         Text("В бою: ${battle.elapsedLabel}")
@@ -69,15 +79,46 @@ fun BattleBar(
                     if (battle.participants.isEmpty()) {
                         Text("  —")
                     } else {
-                        battle.participants.forEach { person ->
-                            val hp = if (person.health != null && person.maxHealth != null) {
-                                ", HP ${person.health}/${person.maxHealth}"
-                            } else {
-                                ""
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 180.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            battle.participants.forEach { person ->
+                                val wounded = person.health == 0
+                                val dmg = person.damageDealt?.let { ", урон ${fmtCount(it.toLong())}" }.orEmpty()
+                                val leader = if (person.leader) ", лидер" else ""
+                                val suffix = buildString {
+                                    if (wounded) append(", ранен")
+                                    append(dmg)
+                                    append(leader)
+                                }
+                                val lineColor = if (wounded) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+                                Text(
+                                    text = "  · ${person.name}$suffix",
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp)
+                                        .then(
+                                            if (wounded) {
+                                                Modifier.background(
+                                                    MaterialTheme.colorScheme.errorContainer,
+                                                    RoundedCornerShape(6.dp),
+                                                )
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .padding(horizontal = if (wounded) 8.dp else 0.dp, vertical = 4.dp),
+                                    color = lineColor,
+                                    fontWeight = if (wounded) FontWeight.SemiBold else FontWeight.Normal,
+                                )
                             }
-                            val dmg = person.damageDealt?.let { ", урон $it" }.orEmpty()
-                            val leader = if (person.leader) ", лидер" else ""
-                            Text("  · ${person.name}$hp$dmg$leader")
                         }
                     }
                 }
