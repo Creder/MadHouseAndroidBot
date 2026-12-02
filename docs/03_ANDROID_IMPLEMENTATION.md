@@ -54,7 +54,7 @@ madhouse.bot/
 
 ## Цикл боя (кратко)
 
-`BossRunner.run` читает `boss_clicker.json` и `boss_drops.json`, крутит очередь, держит `BattleHub`, вызывает `fight` / инвайты / медкиты, после боя — `Sides.kt` (работы, gear, муты, pvp по флагам), при `befriend` — `befriendAfterFight`. Статы, кости и докупка PVP-энергии за пилюли — раз в сутки при старте; PVP-бои — после каждого боя с боссом, если `energy.current > 0`.
+`BossRunner.run` читает `boss_clicker.json` и `boss_drops.json`, крутит очередь, держит `BattleHub`, вызывает `fight` / инвайты / медкиты, после боя — `Sides.kt` (работы, gear, муты, pvp по флагам), при `befriend` — `befriendAfterFight`. Статы и кости — раз в сутки при старте. Докупка PVP-энергии — пока она за пилюли (проверка в новые сутки и при старте); после цены в баксах бои только на своей энергии. PVP-бои — после каждого боя с боссом, если `energy.current > 0`.
 
 ## JSON
 

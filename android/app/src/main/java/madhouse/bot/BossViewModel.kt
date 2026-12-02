@@ -23,6 +23,8 @@ import madhouse.bot.data.BossStore
 import madhouse.bot.data.BossUiState
 import madhouse.bot.data.DiceSettings
 import madhouse.bot.data.GlobalSettings
+import madhouse.bot.data.MutagenChestCard
+import madhouse.bot.data.PvpEnergy
 import madhouse.bot.data.PvpSettings
 import madhouse.bot.data.SetupSnapshot
 import madhouse.bot.data.StatUpgradeSettings
@@ -34,6 +36,8 @@ import madhouse.bot.engine.EngineRuntime
 import madhouse.bot.engine.LogChannel
 import madhouse.bot.engine.domain.PlayerCard
 import madhouse.bot.engine.domain.parseStatProgressFromMe
+import madhouse.bot.engine.domain.loadMutagenChests
+import madhouse.bot.engine.domain.logMutagen
 import madhouse.bot.engine.domain.readPlayer
 import madhouse.bot.engine.domain.refreshStash
 import madhouse.bot.engine.domain.scanBosses
@@ -100,6 +104,10 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     val sessionDrops: StateFlow<List<String>> = EngineRuntime.bridge.sessionDrops
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val player: StateFlow<PlayerCard> = EngineRuntime.player.card
+    val mutagenChests: StateFlow<List<MutagenChestCard>> = EngineRuntime.chests.cards
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val pvpEnergy: StateFlow<PvpEnergy?> = EngineRuntime.combat.pvpEnergy
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val engineRunning: StateFlow<Boolean> = EngineRuntime.bridge.engineRunning
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val toast: StateFlow<String?> = toastFlow
@@ -129,6 +137,7 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
                 refreshPlayer()
+                refreshCombatHub()
                 delay(20_000)
             }
         }
@@ -330,6 +339,21 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun refreshCombatHub() {
+        val app = getApplication<Application>()
+        try {
+            val token = BotEngine.freshToken(app)
+            if (token.isBlank()) return
+            val hub = GameApi(token, { BotEngine.renewToken(app) }, { false }).obj("GET", "/api/combat")
+            EngineRuntime.combat.noteCombatHub(hub)
+            val rating = hub.optInt("combatRating", 0)
+            if (rating > 0) {
+                EngineRuntime.player.noteCombatRating(rating.toLong())
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     fun scanWorksNow() = catalogScanner.run(scanningWorksFlow) {
         scanWorks(getApplication())
     }
@@ -359,6 +383,20 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
                 upgradeWeaponCurrency = store.upgradeWeaponCurrency,
                 upgradePetCurrency = store.upgradePetCurrency,
             )
+        }
+    }
+
+    fun refreshMutagenChests() {
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val token = BotEngine.freshToken(app)
+                if (token.isBlank()) return@launch
+                val api = GameApi(token, { BotEngine.renewToken(app) }, { false })
+                EngineRuntime.chests.publish(loadMutagenChests(api))
+            } catch (error: Exception) {
+                logMutagen("Ящики: ${error.message ?: error.javaClass.simpleName}")
+            }
         }
     }
 

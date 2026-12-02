@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 import madhouse.bot.data.BossStashLink
 import madhouse.bot.data.DiceSettings
 import madhouse.bot.data.GearItem
+import madhouse.bot.data.PvpEnergy
 import madhouse.bot.data.PvpSettings
 import madhouse.bot.data.StatUpgradeProgress
 import madhouse.bot.data.StatUpgradeSettings
@@ -76,6 +77,7 @@ import madhouse.bot.ui.fmtCount
 fun PvpTab(
     settings: PvpSettings,
     combatRating: Long?,
+    pvpEnergy: PvpEnergy?,
     log: List<String>,
     onChange: (PvpSettings) -> Unit,
 ) {
@@ -92,6 +94,10 @@ fun PvpTab(
             modifier = Modifier.padding(vertical = 8.dp),
         )
         Text("Боевой рейтинг: ${fmtCount(combatRating)}", fontWeight = FontWeight.SemiBold)
+        Text(
+            "Энергия PVP: ${fmtCount(pvpEnergy?.current?.toLong())} / ${fmtCount(pvpEnergy?.max?.toLong())}",
+            fontWeight = FontWeight.SemiBold,
+        )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Включить PVP", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
             Switch(checked = settings.enabled, onCheckedChange = { onChange(settings.copy(enabled = it)) })

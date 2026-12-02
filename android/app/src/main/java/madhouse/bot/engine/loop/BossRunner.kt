@@ -18,9 +18,15 @@ import madhouse.bot.engine.domain.logMain
 import madhouse.bot.engine.domain.readPlayer
 import madhouse.bot.engine.domain.repairIfBroken
 import madhouse.bot.engine.domain.runGear
-import madhouse.bot.engine.domain.runMutagens
+import madhouse.bot.engine.domain.runMutagenChestLoop
+import madhouse.bot.engine.domain.runMutagenCraftLoop
+import madhouse.bot.engine.domain.runWorksLoop
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import madhouse.bot.engine.domain.runPvpAfterBoss
-import madhouse.bot.engine.domain.runWorks
 import madhouse.bot.engine.domain.sleepMs
 import madhouse.bot.engine.network.ApiError
 import madhouse.bot.engine.network.GameApi
@@ -60,6 +66,10 @@ class BossRunner(private val context: Context) {
         var pvpEnergyRefillDay: LocalDate? = null
         var battleResumeChecked = false
         val progressFile = File(files, "stat_progress.json")
+        val sideScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        sideScope.launch { runMutagenChestLoop(token, { renew() }, stopped) }
+        sideScope.launch { runWorksLoop(token, { renew() }, File(files, "works.json"), ::loadSettings, stopped) }
+        sideScope.launch { runMutagenCraftLoop(token, { renew() }, ::loadSettings, stopped) }
         try {
             while (!stop) {
                 try {
@@ -97,7 +107,6 @@ class BossRunner(private val context: Context) {
                     ensureDailyPvpEnergyRefill(
                         api,
                         settings.pvp,
-                        File(files, "pvp_energy_refills.json"),
                         stopped,
                         dayTracker = { pvpEnergyRefillDay },
                         onDayTracked = { pvpEnergyRefillDay = it },
@@ -124,7 +133,6 @@ class BossRunner(private val context: Context) {
                                 stopped,
                             )
                         }
-                        if (settings.mutagens) runMutagens(api, settings.mutagenTargets, stopped)
                         val priorityHit = takePriority(api, db, settings)
                         if (priorityHit != null) {
                             current = priorityHit
@@ -271,17 +279,10 @@ class BossRunner(private val context: Context) {
                             stopped,
                         )
                     }
-                    if (settingsNow.workIds.isNotEmpty()) {
-                        runWorks(
-                            api, settingsNow.workIds, settingsNow.delayMin, settingsNow.delayMax,
-                            File(files, "works.json"), stopped,
-                        )
-                    }
                     if (settingsNow.pvp.enabled) {
                         runPvpAfterBoss(
                             api,
                             settingsNow.pvp,
-                            File(files, "pvp_energy_refills.json"),
                             stopped
                         )
                     }
@@ -306,6 +307,7 @@ class BossRunner(private val context: Context) {
         } catch (_: Stopped) {
             logMain("Остановлен")
         } finally {
+            sideScope.cancel()
             hub.close()
             EngineRuntime.onEngineStopped()
             logMain("Цикл боссов завершён")

@@ -1,5 +1,8 @@
 package madhouse.bot.data
 
+val dicePairCombos = (1..6).map { it.toString().repeat(2) }
+val diceTripleCombos = (1..6).map { it.toString().repeat(3) }
+val allDiceCombos = dicePairCombos + diceTripleCombos
 val defaultDiceCombos = listOf("44", "444", "555", "666")
 
 data class DiceSettings(
@@ -40,6 +43,11 @@ data class PvpSettings(
     val buyEnergyPills: Boolean = true,
     val buyMedkits: Boolean = true,
     val maxRefreshes: Int = 5,
+)
+
+data class PvpEnergy(
+    val current: Int,
+    val max: Int,
 )
 
 data class SessionDropEntry(

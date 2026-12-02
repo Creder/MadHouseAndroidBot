@@ -36,6 +36,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,8 +51,12 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import madhouse.bot.data.BossStashLink
+import madhouse.bot.data.MutagenChestCard
+import madhouse.bot.data.formatChestDuration
+import madhouse.bot.data.statusLine
 import madhouse.bot.data.DiceSettings
 import madhouse.bot.data.GearItem
 import madhouse.bot.data.PvpSettings
@@ -76,12 +81,57 @@ fun MutagenTab(
     enabled: Boolean,
     targets: Map<String, Int>,
     log: List<String>,
+    chests: List<MutagenChestCard>,
+    onChange: (Boolean, Map<String, Int>) -> Unit,
+    onRefreshChests: () -> Unit,
+) {
+    val subPager = rememberPagerState(pageCount = { 2 })
+    val scope = rememberCoroutineScope()
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val pages = listOf("Улучшение", "Ящики")
+    LaunchedEffect(subPager.currentPage) {
+        if (subPager.currentPage == 1) onRefreshChests()
+    }
+    LaunchedEffect(chests.any { it.readyAtUtc != null }) {
+        if (chests.none { it.readyAtUtc != null }) return@LaunchedEffect
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding(),
+    ) {
+        TabRow(selectedTabIndex = subPager.currentPage) {
+            pages.forEachIndexed { index, title ->
+                Tab(
+                    selected = subPager.currentPage == index,
+                    onClick = { scope.launch { subPager.animateScrollToPage(index) } },
+                    text = { Text(title) },
+                )
+            }
+        }
+        HorizontalPager(state = subPager, modifier = Modifier.fillMaxSize()) { page ->
+            when (page) {
+                0 -> MutagenCraftPage(enabled, targets, log, onChange)
+                else -> MutagenChestsPage(chests, now, log)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MutagenCraftPage(
+    enabled: Boolean,
+    targets: Map<String, Int>,
+    log: List<String>,
     onChange: (Boolean, Map<String, Int>) -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp),
     ) {
@@ -119,6 +169,74 @@ fun MutagenTab(
         }
         Text("Улучшать до", style = MaterialTheme.typography.bodySmall)
         ChannelJournal("Журнал", log)
+    }
+}
+
+@Composable
+private fun MutagenChestsPage(
+    chests: List<MutagenChestCard>,
+    nowMillis: Long,
+    log: List<String>,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp),
+    ) {
+        Text(
+            "Пока бот запущен, открываются и забираются отдельно от боёв. Ускорение за баксы не покупается.",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
+        if (chests.isEmpty()) {
+            Text("Сундуки ещё не прочитаны.", style = MaterialTheme.typography.bodySmall)
+        }
+        chests.forEach { card ->
+            ChestCard(card, nowMillis)
+        }
+        ChannelJournal("Журнал", log)
+    }
+}
+
+@Composable
+private fun ChestCard(card: MutagenChestCard, nowMillis: Long) {
+    val missing = card.ornaments.filter { !it.owned }
+    val owned = card.ornaments.filter { it.owned }
+    Card(modifier = Modifier
+        .fillMaxWidth()
+        .padding(bottom = 8.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text("Сундук ${card.type} · ${card.name}", fontWeight = FontWeight.SemiBold)
+            Text(card.statusLine(nowMillis), style = MaterialTheme.typography.bodySmall)
+            if (card.openDurationSeconds > 0) {
+                Text(
+                    "Открытие ${formatChestDuration(card.openDurationSeconds)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (card.ornaments.isEmpty()) {
+                Text("Список орнамента не пришёл.", style = MaterialTheme.typography.bodySmall)
+            } else {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (missing.isEmpty()) "Орнамент · всё выбито"
+                    else "Орнамент · осталось ${missing.size} из ${card.ornamentTotal}",
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                missing.forEach { piece ->
+                    Text("зона ${piece.zoneId}", style = MaterialTheme.typography.bodySmall)
+                }
+                owned.forEach { piece ->
+                    Text(
+                        "зона ${piece.zoneId}",
+                        color = Color(0xFF2E7D32),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
     }
 }
 

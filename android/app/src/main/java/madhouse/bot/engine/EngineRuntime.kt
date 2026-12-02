@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import madhouse.bot.data.BattleParticipant
 import madhouse.bot.data.BattleSnapshot
+import madhouse.bot.data.MutagenChestCard
+import madhouse.bot.data.PvpEnergy
 import madhouse.bot.data.toBattleParticipants
 import madhouse.bot.engine.domain.PlayerCard
 import org.json.JSONArray
@@ -20,6 +22,8 @@ import java.time.format.DateTimeFormatter
 object EngineRuntime {
     val bridge = UiBridge()
     val player = PlayerState()
+    val combat = CombatState()
+    val chests = ChestState()
     val battlePanel = BattlePanelState()
 
     fun onEngineStarting() {
@@ -149,6 +153,28 @@ object EngineRuntime {
                 is String -> value.toLongOrNull()
                 else -> null
             }
+        }
+    }
+
+    class ChestState {
+        private val _cards = MutableStateFlow<List<MutagenChestCard>>(emptyList())
+        val cards: StateFlow<List<MutagenChestCard>> = _cards.asStateFlow()
+
+        fun publish(next: List<MutagenChestCard>) {
+            _cards.value = next
+        }
+    }
+
+    class CombatState {
+        private val _pvpEnergy = MutableStateFlow<PvpEnergy?>(null)
+        val pvpEnergy: StateFlow<PvpEnergy?> = _pvpEnergy.asStateFlow()
+
+        fun noteCombatHub(hub: JSONObject) {
+            val block = hub.optJSONObject("energy") ?: return
+            val max = block.optInt("max", 0)
+            if (max <= 0) return
+            val current = block.optInt("current", 0).coerceAtLeast(0)
+            _pvpEnergy.value = PvpEnergy(current = current, max = max)
         }
     }
 

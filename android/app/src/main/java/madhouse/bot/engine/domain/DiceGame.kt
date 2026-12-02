@@ -286,29 +286,46 @@ private fun finishDiceGame(
     var dice = diceValues(state)
     logDice("Кости: выпало ${dice.joinToString("-")}")
     val interested = priorities.intersect(knownCombos)
-    while ((state.optInt("rerollsRemaining", 0) > 0) && interested.isNotEmpty()) {
-        if (matchesPriority(dice, interested)) break
-        val position = pickReroll(dice, interested) ?: break
-        diceThrottle(delayMin, delayMax, stopped)
-        val rerolled = try {
-            api.obj(
-                "POST",
-                "/api/dice-game/$gameId/reroll",
-                JSONObject().put("position", position).put("operationId", op("dice-reroll")),
-            )
-        } catch (error: ApiError) {
-            if (error.status == 429) {
-                waitDiceRateLimit(error, stopped)
-                continue
+    while (interested.isNotEmpty()) {
+        val left = state.optInt("rerollsRemaining", 0).coerceAtLeast(0)
+        if (left <= 0) break
+        val allowed = rerollablePositions(state, dice.size)
+        when (val choice = chooseReroll(dice, interested, left, allowed)) {
+            is RerollChoice.Throw -> {
+                val position = choice.position
+                diceThrottle(delayMin, delayMax, stopped)
+                val rerolled = try {
+                    api.obj(
+                        "POST",
+                        "/api/dice-game/$gameId/reroll",
+                        JSONObject().put("position", position).put("operationId", op("dice-reroll")),
+                    )
+                } catch (error: ApiError) {
+                    if (error.status == 429) {
+                        waitDiceRateLimit(error, stopped)
+                        continue
+                    }
+                    logDice("Кости: переброс — $error")
+                    break
+                }
+                if (rerolled.opt("success") == false) break
+                state = rerolled.optJSONObject("game") ?: state
+                dice = diceValues(state)
+                val still = state.optInt("rerollsRemaining", 0).coerceAtLeast(0)
+                logDice("Кости: переброс #$position → ${dice.joinToString("-")}, осталось $still")
+                if (still >= left) break
+                if (stopped()) throw Stopped()
             }
-            logDice("Кости: переброс — $error")
-            break
+            RerollChoice.Take -> {
+                if (bestHeldCombo(dice, interested) == null) {
+                    logDice(
+                        "Кости: ${dice.joinToString("-")}, перебросов $left — " +
+                            "приоритет за оставшиеся попытки не собрать",
+                    )
+                }
+                break
+            }
         }
-        if (rerolled.opt("success") == false) break
-        state = rerolled.optJSONObject("game") ?: state
-        dice = diceValues(state)
-        logDice("Кости: переброс #$position → ${dice.joinToString("-")}")
-        if (stopped()) throw Stopped()
     }
     diceThrottle(delayMin, delayMax, stopped)
     val collected = try {
@@ -350,33 +367,78 @@ private fun diceValues(game: JSONObject): IntArray {
     return IntArray(raw.length()) { raw.optInt(it, 1) }
 }
 
-private fun comboKeys(dice: IntArray): Set<String> {
-    val counts = dice.toList().groupingBy { it }.eachCount()
-    val keys = mutableSetOf<String>()
-    for ((face, count) in counts) {
-        val digit = face.toString()
-        if (count >= 2) keys.add(digit.repeat(2))
-        if (count >= 3) keys.add(digit.repeat(3))
-    }
-    return keys
-}
-
-private fun matchesPriority(dice: IntArray, priorities: Set<String>): Boolean =
-    comboKeys(dice).any { it in priorities }
-
 /** null / JSON null / пустая строка → null (не логировать «null» как комбо). */
 private fun JSONObject.jsonString(key: String): String? {
     if (!has(key) || isNull(key)) return null
     return optString(key).trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
 }
 
-private fun pickReroll(dice: IntArray, priorities: Set<String>): Int? {
-    for (position in 1..dice.size) {
-        for (face in 1..6) {
-            val copy = dice.copyOf()
-            copy[position - 1] = face
-            if (matchesPriority(copy, priorities)) return position
+private data class FaceCombo(val face: Int, val count: Int)
+
+private fun parseFaceCombo(combo: String): FaceCombo? {
+    if (combo.length < 2) return null
+    val face = combo[0].digitToIntOrNull() ?: return null
+    if (face !in 1..6 || combo.any { it != combo[0] }) return null
+    return FaceCombo(face, combo.length)
+}
+
+private fun rerollsToCombo(dice: IntArray, combo: FaceCombo): Int {
+    val have = dice.count { it == combo.face }
+    return (combo.count - have).coerceAtLeast(0)
+}
+
+private sealed class RerollChoice {
+    data class Throw(val position: Int) : RerollChoice()
+    data object Take : RerollChoice()
+}
+
+/** Позиции из game.rerollablePositions. Если поля нет — можно бросать любую кость. */
+private fun rerollablePositions(game: JSONObject, diceCount: Int): Set<Int> {
+    if (!game.has("rerollablePositions")) return (1..diceCount).toSet()
+    val raw = game.optJSONArray("rerollablePositions") ?: return emptySet()
+    return buildSet {
+        for (index in 0 until raw.length()) {
+            val position = raw.optInt(index, 0)
+            if (position in 1..diceCount) add(position)
         }
     }
-    return null
+}
+
+/** Уже собранная приоритетная комбинация, самая длинная. */
+private fun bestHeldCombo(dice: IntArray, priorities: Set<String>): FaceCombo? {
+    return priorities.mapNotNull { parseFaceCombo(it) }
+        .filter { rerollsToCombo(dice, it) == 0 }
+        .maxByOrNull { it.count }
+}
+
+/**
+ * Сколько попыток осталось — только game.rerollsRemaining (растёт вместе с maxRerolls по уровню).
+ * Среди достижимых целей сначала самая длинная: 556 при целях 55 и 555 добирается до 555,
+ * пока оставшихся попыток хватает. Пару забираем, когда тройку уже не собрать.
+ * При равных тройках (156 и цели 555/666) оставляем обе кости и бросаем лишнюю.
+ */
+private fun chooseReroll(
+    dice: IntArray,
+    priorities: Set<String>,
+    rerollsLeft: Int,
+    allowed: Set<Int>,
+): RerollChoice {
+    if (rerollsLeft <= 0 || dice.isEmpty() || allowed.isEmpty()) return RerollChoice.Take
+    val options = priorities.mapNotNull { parseFaceCombo(it) }
+        .map { it to rerollsToCombo(dice, it) }
+        .filter { (_, need) -> need <= rerollsLeft }
+    if (options.isEmpty()) return RerollChoice.Take
+    val bestCount = options.maxOf { it.first.count }
+    val longest = options.filter { it.first.count == bestCount }
+    val bestNeed = longest.minOf { it.second }
+    if (bestNeed == 0) return RerollChoice.Take
+    val facesToKeep = longest.filter { it.second == bestNeed }.map { it.first.face }.toSet()
+    val outside = allowed.filter { position ->
+        val face = dice.getOrNull(position - 1) ?: return@filter false
+        face !in facesToKeep
+    }
+    val position = outside.firstOrNull()
+        ?: allowed.firstOrNull { it in 1..dice.size }
+        ?: return RerollChoice.Take
+    return RerollChoice.Throw(position)
 }

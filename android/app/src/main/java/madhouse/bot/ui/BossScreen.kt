@@ -116,8 +116,10 @@ fun BossScreen(viewModel: BossViewModel) {
     val gearLog by viewModel.gearLog.collectAsStateWithLifecycle()
     val scanningGear by viewModel.scanningGear.collectAsStateWithLifecycle()
     val mutagenLog by viewModel.mutagenLog.collectAsStateWithLifecycle()
+    val mutagenChests by viewModel.mutagenChests.collectAsStateWithLifecycle()
     val diceLog by viewModel.diceLog.collectAsStateWithLifecycle()
     val pvpLog by viewModel.pvpLog.collectAsStateWithLifecycle()
+    val pvpEnergy by viewModel.pvpEnergy.collectAsStateWithLifecycle()
     val sessionDrops by viewModel.sessionDrops.collectAsStateWithLifecycle()
     val engineRunning by viewModel.engineRunning.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
@@ -263,9 +265,16 @@ fun BossScreen(viewModel: BossViewModel) {
                     onRefresh = { viewModel.refreshStashNow(announce = true) },
                     onOpen = { viewModel.refreshStashNow(announce = false) },
                 )
-                5 -> MutagenTab(ui.mutagensEnabled, ui.mutagenTargets, mutagenLog, viewModel::setMutagens)
+                5 -> MutagenTab(
+                    ui.mutagensEnabled,
+                    ui.mutagenTargets,
+                    mutagenLog,
+                    mutagenChests,
+                    viewModel::setMutagens,
+                    viewModel::refreshMutagenChests,
+                )
                 6 -> DiceTab(ui.diceSettings, diceLog, viewModel::setDiceSettings)
-                7 -> PvpTab(ui.pvpSettings, player.combatRating, pvpLog, viewModel::setPvpSettings)
+                7 -> PvpTab(ui.pvpSettings, player.combatRating, pvpEnergy, pvpLog, viewModel::setPvpSettings)
                 8 -> SessionDropTab(sessionDrops)
             }
         }
