@@ -100,12 +100,18 @@ private fun fightLoop(
 ): String {
     var toldStop = false
     var gateAt = 0L
+    var battle: JSONObject? = null
+    var receivedAt = 0L
     while (true) {
         if (stopped()) throw Stopped()
         val snap = settings()
-        val battle = api.obj("GET", "/api/bosses/battles/$battleId")
-        postBattle(label, battle, null, playerId)
-        if (battle.optString("status") != "active") {
+        if (battle == null) {
+            battle = api.obj("GET", "/api/bosses/battles/$battleId")
+            receivedAt = System.currentTimeMillis()
+        }
+        val current = battle ?: continue
+        postBattle(label, current, null, playerId)
+        if (current.optString("status") != "active") {
             return finish(
                 api,
                 db,
@@ -113,22 +119,25 @@ private fun fightLoop(
                 battleId,
                 bossId,
                 label,
-                battle.optString("status"),
-                battle,
+                current.optString("status"),
+                current,
                 stopped
             )
         }
-        if (!inBattle(battle, playerId)) return "тебя нет в этом бою"
-        if (!snap.useMedkits && (battle.n("playerHealth") ?: 1) <= 0) {
-            val ended = hold(api, db, hub, battleId, bossId, label, battle, settings, stopped)
-            if (ended == null) continue
+        if (!inBattle(current, playerId)) return "тебя нет в этом бою"
+        if (!snap.useMedkits && (current.n("playerHealth") ?: 1) <= 0) {
+            val ended = hold(api, db, hub, battleId, bossId, label, current, settings, stopped)
+            if (ended == null) {
+                battle = null
+                continue
+            }
             return ended
         }
-        waitCooldown(battle, delayMin, delayMax, stopped)
+        waitAttack(current, receivedAt, stopped)
         if (snap.useMedkits && snap.preventDeath && !healBefore(
                 api,
                 battleId,
-                battle,
+                current,
                 bossId,
                 medkits,
                 damage,
@@ -138,20 +147,24 @@ private fun fightLoop(
                 stopped
             )
         ) {
+            battle = null
             continue
         }
-        if (snap.useMedkits && !snap.preventDeath && (battle.n("playerHealth") ?: 1) <= 0) {
+        if (snap.useMedkits && !snap.preventDeath && (current.n("playerHealth") ?: 1) <= 0) {
             if (!drinkOnce(
                     api,
                     battleId,
-                    battle,
+                    current,
                     medkits,
                     snap,
                     delayMin,
                     delayMax,
                     stopped
                 )
-            ) continue
+            ) {
+                battle = null
+                continue
+            }
         }
         val result = try {
             api.obj(
@@ -172,6 +185,7 @@ private fun fightLoop(
             )
             if (error.status == 429) {
                 sleepMs(2000, stopped)
+                battle = null
                 continue
             }
             throw error
@@ -191,7 +205,8 @@ private fun fightLoop(
                 )
             }
             logBattle("удар не прошёл: $err")
-            waitCooldown(result.obj("battle") ?: battle, delayMin, delayMax, stopped)
+            result.obj("battle")?.let { battle = it }
+            receivedAt = System.currentTimeMillis()
             continue
         }
         val hit = result.optJSONArray("hits")?.optJSONObject(0)
@@ -199,6 +214,8 @@ private fun fightLoop(
         val crit = if (hit?.optBoolean("critical") == true) " крит" else ""
         logBattle("$label: удар ${dmg ?: "?"}$crit")
         val done = result.obj("battle") ?: JSONObject()
+        battle = done
+        receivedAt = System.currentTimeMillis()
         postBattle(label, done, null, playerId)
         val mode = if (invite == "none") "none" else invite
         if (mode != "none" && done.optString("status").let { it.isBlank() || it == "active" }) {
@@ -344,24 +361,44 @@ private fun hold(
 
 private fun inBattle(battle: JSONObject, playerId: Int): Boolean {
     if (battle.optString("status") != "active") return false
-    val people = battle.optJSONArray("participants") ?: return false
+    val people = battle.optJSONArray("participants")
+        ?: return battle.has("playerHealth") || battle.has("myDamage")
     for (i in 0 until people.length()) {
         if (people.optJSONObject(i)?.optInt("playerId") == playerId) return true
     }
     return false
 }
 
-private fun waitCooldown(
-    battle: JSONObject,
-    delayMin: Long,
-    delayMax: Long,
-    stopped: () -> Boolean
-) {
-    val until = parseUtc(battle.optString("cooldownUntilUtc")) ?: parseUtc(
-        battle.obj("cooldown")?.optString("untilUtc")
-    )
-    if (until != null) sleepMs((until - System.currentTimeMillis()).coerceAtLeast(0), stopped)
-    extraDelay(delayMin, delayMax, stopped)
+/**
+ * Сколько мс ещё нельзя бить.
+ * Берём кулдаун оружия: cooldownUntilUtc минус serverTimeUtc из того же ответа.
+ * Это 2 с или 4 с — как поставил удар, без опоры на часы телефона.
+ * retryAfterMilliseconds только если сервер не прислал сам кулдаун.
+ */
+private fun retryWaitMs(battle: JSONObject, receivedAt: Long): Long {
+    val now = System.currentTimeMillis()
+    val until = cooldownUntil(battle)
+    val server = parseUtc(battle.optString("serverTimeUtc"))
+    if (until != null && server != null) {
+        return (receivedAt + (until - server) - now).coerceAtLeast(0)
+    }
+    if (until != null) return (until - now).coerceAtLeast(0)
+    if (battle.has("retryAfterMilliseconds") && !battle.isNull("retryAfterMilliseconds")) {
+        return (receivedAt + battle.optLong("retryAfterMilliseconds", 0L) - now).coerceAtLeast(0)
+    }
+    return 0
+}
+
+private fun waitAttack(battle: JSONObject, receivedAt: Long, stopped: () -> Boolean) {
+    val wait = retryWaitMs(battle, receivedAt)
+    if (wait > 0) sleepMs(wait, stopped)
+}
+
+private fun cooldownUntil(battle: JSONObject): Long? =
+    parseUtc(battle.optString("cooldownUntilUtc")) ?: parseUtc(battle.obj("cooldown")?.optString("untilUtc"))
+
+private fun waitCooldown(battle: JSONObject, stopped: () -> Boolean) {
+    waitAttack(battle, System.currentTimeMillis(), stopped)
 }
 
 private fun healBefore(
@@ -458,7 +495,7 @@ private fun drinkOnce(
     val item = used.obj("itemResult")
     medkits.remember(item?.n("quantity"))
     logBattle("Аптечка +${item?.n("healthRestored") ?: "?"}, осталось ${medkits.left}")
-    waitCooldown(used.obj("battle") ?: battle, delayMin, delayMax, stopped)
+    waitCooldown(used.obj("battle") ?: battle, stopped)
     return true
 }
 

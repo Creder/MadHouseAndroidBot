@@ -279,8 +279,11 @@ fun extraDelay(minMs: Long, maxMs: Long, stopped: () -> Boolean) {
 
 fun parseUtc(value: String?): Long? {
     if (value.isNullOrBlank()) return null
+    val normalized = value.trim()
+        .replace(Regex("""(\.\d{6})\d+"""), "$1")
+        .replace("Z", "+00:00")
     return try {
-        java.time.OffsetDateTime.parse(value.replace("Z", "+00:00")).toInstant().toEpochMilli()
+        java.time.OffsetDateTime.parse(normalized).toInstant().toEpochMilli()
     } catch (_: Exception) {
         null
     }

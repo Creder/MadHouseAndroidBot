@@ -10,41 +10,13 @@ import madhouse.bot.engine.network.ApiError
 import madhouse.bot.engine.network.GameApi
 import madhouse.bot.engine.network.Stopped
 import madhouse.bot.engine.network.op
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import org.json.JSONArray
 import org.json.JSONObject
 
 fun loadMutagenChests(api: GameApi): List<MutagenChestCard> =
     parseChestCategories(api.obj("GET", "/api/mutagens/chests/state").optJSONArray("categories"))
 
-/**
- * Отдельный от боёв цикл: свой клиент и свои паузы.
- * Готовый ящик забирается, следующий сразу ставится на открытие.
- * Ускорение и платный слот не покупаются.
- */
-suspend fun runMutagenChestLoop(
-    token: String,
-    renew: () -> String,
-    stopped: () -> Boolean,
-) {
-    val api = GameApi(token, renew, stopped)
-    while (currentCoroutineContext().isActive && !stopped()) {
-        try {
-            runMutagenChests(api, stopped)
-        } catch (_: Stopped) {
-            break
-        } catch (error: ApiError) {
-            logMutagen("Ящики: $error")
-        } catch (error: Exception) {
-            logMutagen("Ящики: ${error.message ?: error.javaClass.simpleName}")
-        }
-        delay(chestPollDelay())
-    }
-}
-
-/** Забрать готовый ящик и поставить следующий на открытие. */
+/** Забрать готовый ящик и поставить следующий на открытие. Ускорение и платный слот не покупаются. */
 fun runMutagenChests(api: GameApi, stopped: () -> Boolean) {
     val root = try {
         api.obj("GET", "/api/mutagens/chests/state")
@@ -62,8 +34,8 @@ fun runMutagenChests(api: GameApi, stopped: () -> Boolean) {
     EngineRuntime.chests.publish(parseChestCategories(settled))
 }
 
-/** Пока ящик открывается — спим до готовности, но не дольше минуты, чтобы подхватить новые. */
-private fun chestPollDelay(): Long {
+/** Следующая проверка ящиков: к моменту готовности, но не раньше чем через 5 с и не позже чем через минуту. */
+fun chestPollDelay(): Long {
     val now = System.currentTimeMillis()
     val cards = EngineRuntime.chests.cards.value
     val due = cards.any { card ->

@@ -1,53 +1,15 @@
 package madhouse.bot.engine.domain
 
 import madhouse.bot.data.JsonFiles
-import madhouse.bot.data.Settings
 import madhouse.bot.engine.network.ApiError
 import madhouse.bot.engine.network.GameApi
 import madhouse.bot.engine.network.Stopped
 import madhouse.bot.engine.network.n
 import madhouse.bot.engine.network.obj
 import madhouse.bot.engine.network.op
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-
-/** Работы идут своим циклом и не ждут бои. Настройки перечитываются перед каждым проходом. */
-suspend fun runWorksLoop(
-    token: String,
-    renew: () -> String,
-    worksFile: File,
-    loadSettings: () -> Settings,
-    stopped: () -> Boolean,
-) {
-    val api = GameApi(token, renew, stopped)
-    while (currentCoroutineContext().isActive && !stopped()) {
-        val settings = try {
-            loadSettings()
-        } catch (error: Exception) {
-            logWork("Настройки: ${error.message ?: error.javaClass.simpleName}")
-            delay(30_000)
-            continue
-        }
-        if (settings.workIds.isEmpty()) {
-            delay(30_000)
-            continue
-        }
-        try {
-            runWorks(api, settings.workIds, settings.delayMin, settings.delayMax, worksFile, stopped)
-        } catch (_: Stopped) {
-            break
-        } catch (error: ApiError) {
-            logWork("ошибка API: $error")
-        } catch (error: Exception) {
-            logWork("ошибка: ${error.message ?: error.javaClass.simpleName}")
-        }
-        delay(60_000)
-    }
-}
 
 fun runWorks(
     api: GameApi,
@@ -319,47 +281,6 @@ private fun noteGear(
 
 private fun writePretty(file: File, root: JSONObject) {
     JsonFiles.writeJson(file, root, unescapeUnicode = true)
-}
-
-/** Крафт катализаторов идёт своим циклом и не ждёт бои. */
-suspend fun runMutagenCraftLoop(
-    token: String,
-    renew: () -> String,
-    loadSettings: () -> Settings,
-    stopped: () -> Boolean,
-) {
-    val api = GameApi(token, renew, stopped)
-    while (currentCoroutineContext().isActive && !stopped()) {
-        val settings = try {
-            loadSettings()
-        } catch (error: Exception) {
-            logMutagen("Настройки: ${error.message ?: error.javaClass.simpleName}")
-            delay(30_000)
-            continue
-        }
-        if (!settings.mutagens || settings.mutagenTargets.isEmpty()) {
-            delay(30_000)
-            continue
-        }
-        val crafted = try {
-            runMutagens(api, settings.mutagenTargets, stopped)
-        } catch (_: Stopped) {
-            break
-        } catch (error: ApiError) {
-            logMutagen("ошибка API: $error")
-            false
-        } catch (error: Exception) {
-            logMutagen("ошибка: ${error.message ?: error.javaClass.simpleName}")
-            false
-        }
-        try {
-            if (!crafted) delay(60_000)
-            else if (settings.delayMax > 0) extraDelay(settings.delayMin, settings.delayMax, stopped)
-            else delay(3_000)
-        } catch (_: Stopped) {
-            break
-        }
-    }
 }
 
 fun runMutagens(api: GameApi, targets: Map<String, Int>, stopped: () -> Boolean): Boolean {

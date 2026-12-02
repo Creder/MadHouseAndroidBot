@@ -16,16 +16,15 @@ import madhouse.bot.engine.domain.fight
 import madhouse.bot.engine.domain.logBattle
 import madhouse.bot.engine.domain.logMain
 import madhouse.bot.engine.domain.readPlayer
+import madhouse.bot.engine.domain.chestPollDelay
+import madhouse.bot.engine.domain.logMutagen
+import madhouse.bot.engine.domain.logWork
 import madhouse.bot.engine.domain.repairIfBroken
 import madhouse.bot.engine.domain.runGear
-import madhouse.bot.engine.domain.runMutagenChestLoop
-import madhouse.bot.engine.domain.runMutagenCraftLoop
-import madhouse.bot.engine.domain.runWorksLoop
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import madhouse.bot.engine.domain.runMutagenChests
+import madhouse.bot.engine.domain.runMutagens
+import madhouse.bot.engine.domain.runWorks
+import madhouse.bot.engine.domain.extraDelay
 import madhouse.bot.engine.domain.runPvpAfterBoss
 import madhouse.bot.engine.domain.sleepMs
 import madhouse.bot.engine.network.ApiError
@@ -66,10 +65,10 @@ class BossRunner(private val context: Context) {
         var pvpEnergyRefillDay: LocalDate? = null
         var battleResumeChecked = false
         val progressFile = File(files, "stat_progress.json")
-        val sideScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        sideScope.launch { runMutagenChestLoop(token, { renew() }, stopped) }
-        sideScope.launch { runWorksLoop(token, { renew() }, File(files, "works.json"), ::loadSettings, stopped) }
-        sideScope.launch { runMutagenCraftLoop(token, { renew() }, ::loadSettings, stopped) }
+        val worksFile = File(files, "works.json")
+        var nextWorksAt = 0L
+        var nextChestsAt = 0L
+        var nextCraftAt = 0L
         try {
             while (!stop) {
                 try {
@@ -112,14 +111,27 @@ class BossRunner(private val context: Context) {
                         onDayTracked = { pvpEnergyRefillDay = it },
                     )
                     val order = enabled(db, settings)
+                    if (current == null && !battleResumeChecked && order.isNotEmpty()) {
+                        battleResumeChecked = true
+                        resumeOngoingBattle(api, db, order, playerId, stopped)?.let { current = it }
+                    }
+                    if (current == null) {
+                        val due = runBetweenBattles(
+                            api,
+                            settings,
+                            worksFile,
+                            nextWorksAt,
+                            nextChestsAt,
+                            nextCraftAt,
+                        )
+                        nextWorksAt = due.worksAt
+                        nextChestsAt = due.chestsAt
+                        nextCraftAt = due.craftAt
+                    }
                     if (order.isEmpty() && current == null) {
                         logMain("Никого в очереди. В карточке босса включи «В очереди» и Сохранить.")
                         sleepMs(settings.pollMs, stopped)
                         continue
-                    }
-                    if (current == null && !battleResumeChecked) {
-                        battleResumeChecked = true
-                        resumeOngoingBattle(api, db, order, playerId, stopped)?.let { current = it }
                     }
                     if (current == null) {
                         if (settings.weapons.isNotEmpty() || settings.pets.isNotEmpty()) {
@@ -307,11 +319,74 @@ class BossRunner(private val context: Context) {
         } catch (_: Stopped) {
             logMain("Остановлен")
         } finally {
-            sideScope.cancel()
             hub.close()
             EngineRuntime.onEngineStopped()
             logMain("Цикл боссов завершён")
         }
+    }
+
+    /**
+     * Работы, ящики и крафт только когда боя нет, тем же клиентом, что и удары.
+     * Пока ждём приглашение, повтор ограничен теми же паузами, что раньше были у отдельных циклов.
+     */
+    private fun runBetweenBattles(
+        api: GameApi,
+        settings: Settings,
+        worksFile: File,
+        worksAt: Long,
+        chestsAt: Long,
+        craftAt: Long,
+    ): SideDue {
+        var nextWorks = worksAt
+        var nextChests = chestsAt
+        var nextCraft = craftAt
+        val now = System.currentTimeMillis()
+        if (now >= nextChests) {
+            try {
+                runMutagenChests(api, stopped)
+            } catch (error: Stopped) {
+                throw error
+            } catch (error: Exception) {
+                logMutagen("Ящики: ${error.message ?: error.javaClass.simpleName}")
+            }
+            nextChests = System.currentTimeMillis() + chestPollDelay()
+        }
+        if (settings.workIds.isNotEmpty() && now >= nextWorks) {
+            try {
+                runWorks(
+                    api,
+                    settings.workIds,
+                    settings.delayMin,
+                    settings.delayMax,
+                    worksFile,
+                    stopped,
+                )
+            } catch (error: Stopped) {
+                throw error
+            } catch (error: Exception) {
+                logWork("ошибка: ${error.message ?: error.javaClass.simpleName}")
+            }
+            nextWorks = System.currentTimeMillis() + 60_000
+        }
+        if (settings.mutagens && settings.mutagenTargets.isNotEmpty() && now >= nextCraft) {
+            val crafted = try {
+                runMutagens(api, settings.mutagenTargets, stopped)
+            } catch (error: Stopped) {
+                throw error
+            } catch (error: Exception) {
+                logMutagen("ошибка: ${error.message ?: error.javaClass.simpleName}")
+                false
+            }
+            if (!crafted) {
+                nextCraft = System.currentTimeMillis() + 60_000
+            } else if (settings.delayMax > 0) {
+                extraDelay(settings.delayMin, settings.delayMax, stopped)
+                nextCraft = System.currentTimeMillis()
+            } else {
+                nextCraft = System.currentTimeMillis() + 3_000
+            }
+        }
+        return SideDue(nextWorks, nextChests, nextCraft)
     }
 
     private fun pauseAfterFault() {
@@ -430,3 +505,5 @@ class BossRunner(private val context: Context) {
     }
 
 }
+
+private data class SideDue(val worksAt: Long, val chestsAt: Long, val craftAt: Long)
