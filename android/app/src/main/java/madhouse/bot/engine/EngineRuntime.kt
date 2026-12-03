@@ -7,7 +7,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import madhouse.bot.data.BattleParticipant
 import madhouse.bot.data.BattleSnapshot
+import madhouse.bot.data.CasinoCombo
 import madhouse.bot.data.MutagenChestCard
+import madhouse.bot.data.parseDiceCombos
+import madhouse.bot.data.parsePokerCombos
 import madhouse.bot.data.PvpEnergy
 import madhouse.bot.data.toBattleParticipants
 import madhouse.bot.engine.domain.PlayerCard
@@ -24,6 +27,7 @@ object EngineRuntime {
     val player = PlayerState()
     val combat = CombatState()
     val chests = ChestState()
+    val casino = CasinoState()
     val battlePanel = BattlePanelState()
 
     fun onEngineStarting() {
@@ -153,6 +157,29 @@ object EngineRuntime {
                 is String -> value.toLongOrNull()
                 else -> null
             }
+        }
+    }
+
+    class CasinoState {
+        private val _dice = MutableStateFlow<List<CasinoCombo>>(emptyList())
+        private val _poker = MutableStateFlow<List<CasinoCombo>>(emptyList())
+        private val _chipPrice = MutableStateFlow<Int?>(null)
+        val diceRewards: StateFlow<List<CasinoCombo>> = _dice.asStateFlow()
+        val pokerRewards: StateFlow<List<CasinoCombo>> = _poker.asStateFlow()
+        val chipPrice: StateFlow<Int?> = _chipPrice.asStateFlow()
+
+        fun publishDice(hub: JSONObject) {
+            val combos = parseDiceCombos(hub)
+            if (combos.isNotEmpty()) _dice.value = combos
+            if (hub.optJSONObject("wallet") != null) EngineRuntime.player.noteFight(hub)
+        }
+
+        fun publishPoker(hub: JSONObject) {
+            val combos = parsePokerCombos(hub)
+            if (combos.isNotEmpty()) _poker.value = combos
+            val price = hub.optJSONObject("chipPurchase")?.optInt("unitPriceDollar", 0) ?: 0
+            if (price > 0) _chipPrice.value = price
+            if (hub.optJSONObject("wallet") != null) EngineRuntime.player.noteFight(hub)
         }
     }
 

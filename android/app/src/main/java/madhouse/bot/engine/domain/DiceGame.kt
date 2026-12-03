@@ -2,6 +2,7 @@ package madhouse.bot.engine.domain
 
 import madhouse.bot.data.DiceSettings
 import madhouse.bot.data.JsonFiles
+import madhouse.bot.engine.EngineRuntime
 import madhouse.bot.engine.network.ApiError
 import madhouse.bot.engine.network.GameApi
 import madhouse.bot.engine.network.Stopped
@@ -11,7 +12,11 @@ import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
 
-/** Игра в кости — раз в календарные сутки: старт движка и после полуночи (локальное время). */
+/**
+ * Бесплатная игра — раз в сутки. Платные не ждут этот проход: как только бесплатная
+ * уже сыграна, счётчик баксов тратится сразу. Если бесплатная ещё доступна, она
+ * играется отдельно и paid_count не уменьшает.
+ */
 fun ensureDailyDice(
     api: GameApi,
     settings: DiceSettings,
@@ -21,13 +26,17 @@ fun ensureDailyDice(
     stopped: () -> Boolean,
     dayTracker: () -> LocalDate?,
     onDayTracked: (LocalDate) -> Unit,
+    paidGate: PaidAttemptGate,
 ) {
     if (!settings.enabled) return
     if (!settings.freePlay && !settings.paidPlay) return
     val today = LocalDate.now()
-    if (dayTracker() == today) return
+    val freeDue = settings.freePlay && dayTracker() != today
+    val paidLeft = if (settings.paidPlay) readDicePaidCount(configFile) else 0
+    if (!freeDue && !paidGate.allows(paidLeft)) return
     runDice(api, settings, configFile, delayMin, delayMax, stopped)
-    onDayTracked(today)
+    if (freeDue) onDayTracked(today)
+    if (settings.paidPlay) paidGate.note(paidLeft, readDicePaidCount(configFile))
 }
 
 fun runDice(
@@ -58,6 +67,7 @@ fun runDice(
         }
     }
     if (settings.paidPlay) {
+        logDice("Кости: платные игры, в счётчике ${readDicePaidCount(configFile)}")
         while (readDicePaidCount(configFile) > 0) {
             if (stopped()) throw Stopped()
             hub = fetchDice(api)
@@ -71,8 +81,13 @@ fun runDice(
                 stopped
             )?.let { hub = it }
             if (freeAvailable(hub)) {
-                logDice("Кости: есть бесплатная игра — платные по счётчику не тратим")
-                break
+                logDice("Кости: бесплатная ещё есть — играю её, счётчик не уменьшаю")
+                val freeRound =
+                    playDiceRound(api, priorities, knownCombos, delayMin, delayMax, stopped) ?: break
+                hub = freeRound.hub ?: break
+                if (!freeRound.collected) break
+                diceThrottle(delayMin, delayMax, stopped)
+                continue
             }
             if (!paidStartAvailable(hub)) {
                 logDice("Кости: платный старт недоступен")
@@ -139,8 +154,11 @@ private fun paidStartAvailable(hub: JSONObject): Boolean {
     return cost.optString("currency") == "dollar" && (cost.optInt("amount", 0) > 0)
 }
 
-private fun fetchDice(api: GameApi): JSONObject =
-    api.obj("GET", "/api/dice-game")
+private fun fetchDice(api: GameApi): JSONObject {
+    val hub = api.obj("GET", "/api/dice-game")
+    EngineRuntime.casino.publishDice(hub)
+    return hub
+}
 
 private fun freeAvailable(hub: JSONObject): Boolean =
     hub.optJSONObject("freeStart")?.optBoolean("available") == true
@@ -241,6 +259,7 @@ private fun playDiceRound(
         logDice("Кости: не начал — $error")
         return null
     }
+    EngineRuntime.player.noteFight(started)
     if (started.optString("error") == "rate_limit_exceeded") {
         val wait = started.optDouble("retryAfterSeconds", 5.0) * 1000
         sleepMs(wait.toLong().coerceAtLeast(2_000), stopped)
@@ -357,6 +376,7 @@ private fun finishDiceGame(
         bucks > 0 -> "баксы +$bucks"
         else -> "без комбинации"
     }
+    EngineRuntime.player.noteFight(collected)
     logDice("Кости: итог — $detail")
     diceThrottle(delayMin, delayMax, stopped)
     return DiceRoundResult(fetchDice(api), true)

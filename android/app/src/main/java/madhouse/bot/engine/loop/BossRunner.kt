@@ -11,6 +11,7 @@ import madhouse.bot.engine.domain.DropDb
 import madhouse.bot.engine.domain.Medkits
 import madhouse.bot.engine.domain.befriendAfterFight
 import madhouse.bot.engine.domain.ensureDailyCharacterStats
+import madhouse.bot.engine.domain.PaidAttemptGate
 import madhouse.bot.engine.domain.ensureDailyDice
 import madhouse.bot.engine.domain.ensureDailyPvpEnergyRefill
 import madhouse.bot.engine.domain.fight
@@ -62,6 +63,7 @@ class BossRunner(private val context: Context) {
         var priority = false
         var statRunDay: LocalDate? = null
         var diceRunDay: LocalDate? = null
+        val dicePaidGate = PaidAttemptGate()
         var pvpEnergyRefillDay: LocalDate? = null
         var battleResumeChecked = false
         val progressFile = File(files, "stat_progress.json")
@@ -102,6 +104,7 @@ class BossRunner(private val context: Context) {
                         stopped,
                         dayTracker = { diceRunDay },
                         onDayTracked = { diceRunDay = it },
+                        paidGate = dicePaidGate,
                     )
                     ensureDailyPvpEnergyRefill(
                         api,
