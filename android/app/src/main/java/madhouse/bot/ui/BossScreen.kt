@@ -92,7 +92,7 @@ import madhouse.bot.ui.boss.GlobalSettingsSheet
 import madhouse.bot.ui.settings.SetupSheet
 import madhouse.bot.ui.settings.TelegramLoginDialog
 import madhouse.bot.ui.tabs.CharacterTab
-import madhouse.bot.ui.tabs.DiceTab
+import madhouse.bot.ui.tabs.CasinoTab
 import madhouse.bot.ui.tabs.GearTab
 import madhouse.bot.ui.tabs.MutagenTab
 import madhouse.bot.ui.tabs.PvpTab
@@ -120,6 +120,10 @@ fun BossScreen(viewModel: BossViewModel) {
     val mutagenLog by viewModel.mutagenLog.collectAsStateWithLifecycle()
     val mutagenChests by viewModel.mutagenChests.collectAsStateWithLifecycle()
     val diceLog by viewModel.diceLog.collectAsStateWithLifecycle()
+    val pokerLog by viewModel.pokerLog.collectAsStateWithLifecycle()
+    val diceRewards by viewModel.diceRewards.collectAsStateWithLifecycle()
+    val pokerRewards by viewModel.pokerRewards.collectAsStateWithLifecycle()
+    val pokerChipPrice by viewModel.pokerChipPrice.collectAsStateWithLifecycle()
     val pvpLog by viewModel.pvpLog.collectAsStateWithLifecycle()
     val pvpEnergy by viewModel.pvpEnergy.collectAsStateWithLifecycle()
     val sessionDrops by viewModel.sessionDrops.collectAsStateWithLifecycle()
@@ -157,7 +161,7 @@ fun BossScreen(viewModel: BossViewModel) {
     val scope = rememberCoroutineScope()
     val pages = listOf(
         "Персонаж", "Боссы", "Работенка", "Прокачка", "Заначки",
-        "Катализаторы", "Кости", "PVP", "Дроп",
+        "Катализаторы", "Казино", "PVP", "Дроп",
     )
 
     Scaffold(
@@ -277,7 +281,19 @@ fun BossScreen(viewModel: BossViewModel) {
                     viewModel::setMutagens,
                     viewModel::refreshMutagenChests,
                 )
-                6 -> DiceTab(ui.diceSettings, diceLog, viewModel::setDiceSettings)
+                6 -> CasinoTab(
+                    dice = ui.diceSettings,
+                    poker = ui.pokerSettings,
+                    bucks = player.bucks,
+                    diceRewards = diceRewards,
+                    pokerRewards = pokerRewards,
+                    chipPrice = pokerChipPrice,
+                    diceLog = diceLog,
+                    pokerLog = pokerLog,
+                    onDice = viewModel::setDiceSettings,
+                    onPoker = viewModel::setPokerSettings,
+                    onRefresh = viewModel::refreshCasinoCatalog,
+                )
                 7 -> PvpTab(ui.pvpSettings, player.combatRating, pvpEnergy, pvpLog, viewModel::setPvpSettings)
                 8 -> SessionDropTab(sessionDrops)
             }

@@ -1,9 +1,7 @@
 package madhouse.bot.data
 
-val dicePairCombos = (1..6).map { it.toString().repeat(2) }
-val diceTripleCombos = (1..6).map { it.toString().repeat(3) }
-val allDiceCombos = dicePairCombos + diceTripleCombos
 val defaultDiceCombos = listOf("44", "444", "555", "666")
+val defaultPokerCombos = listOf("four_of_a_kind", "straight_flush", "royal_flush")
 
 data class DiceSettings(
     val enabled: Boolean = false,
@@ -11,6 +9,12 @@ data class DiceSettings(
     val paidPlay: Boolean = false,
     val paidCount: Int = 0,
     val priorityCombos: Set<String> = defaultDiceCombos.toSet(),
+)
+
+data class PokerSettings(
+    val enabled: Boolean = false,
+    val paidCount: Int = 0,
+    val priorityCombos: Set<String> = defaultPokerCombos.toSet(),
 )
 
 data class StatUpgradeSettings(

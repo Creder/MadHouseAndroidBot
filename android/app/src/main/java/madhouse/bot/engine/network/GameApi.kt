@@ -18,7 +18,7 @@ private val ALLOWED = listOf(
     "/api/bosses", "/api/me", "/api/clothing/by-category/", "/api/floors",
     "/api/weapons", "/api/pets", "/api/friends", "/api/works", "/api/clans",
     "/api/players", "/api/leaderboard", "/api/mutagens", "/api/stash",
-    "/api/character-stats", "/api/dice-game", "/api/combat",
+    "/api/character-stats", "/api/dice-game", "/api/poker-game", "/api/combat",
 )
 
 class ApiError(val status: Int, val payload: Any?) :

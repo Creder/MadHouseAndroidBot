@@ -8,6 +8,7 @@ data class BotConfig(val root: JSONObject) {
     fun engineSettings(): Settings = JsonConfig.parseEngineSettings(root)
     fun globalSettings(): GlobalSettings = JsonConfig.parseGlobalSettings(root)
     fun diceSettings(): DiceSettings = JsonConfig.parseDiceSettings(root)
+    fun pokerSettings(): PokerSettings = JsonConfig.parsePokerSettings(root)
     fun statUpgradeSettings(): StatUpgradeSettings = JsonConfig.parseStatUpgrades(root)
     fun pvpSettings(): PvpSettings = JsonConfig.parsePvpSettings(root)
 
@@ -45,6 +46,7 @@ data class Settings(
     val mutagenTargets: Map<String, Int>,
     val befriend: Boolean,
     val dice: DiceSettings = DiceSettings(),
+    val poker: PokerSettings = PokerSettings(),
     val statUpgrades: StatUpgradeSettings = StatUpgradeSettings(),
     val pvp: PvpSettings = PvpSettings(),
 )

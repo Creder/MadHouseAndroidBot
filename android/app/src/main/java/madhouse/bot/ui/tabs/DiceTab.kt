@@ -1,35 +1,17 @@
 package madhouse.bot.ui.tabs
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -37,10 +19,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,31 +30,49 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
-import madhouse.bot.data.BossStashLink
+import madhouse.bot.data.CasinoCombo
+import madhouse.bot.data.CasinoPiece
 import madhouse.bot.data.DiceSettings
-import madhouse.bot.data.GearItem
-import madhouse.bot.data.PvpSettings
-import madhouse.bot.data.StatUpgradeProgress
-import madhouse.bot.data.StatUpgradeSettings
-import madhouse.bot.data.StashSet
-import madhouse.bot.data.WorkFloor
-import madhouse.bot.data.WorkRow
-import madhouse.bot.data.dicePairCombos
-import madhouse.bot.data.diceTripleCombos
-import madhouse.bot.data.groupStash
-import madhouse.bot.data.mutagenTypes
-import madhouse.bot.data.stashSource
-import madhouse.bot.data.stashSummary
-import madhouse.bot.data.statProgressLabel
-import madhouse.bot.data.upgradeCurrencyChoices
-import madhouse.bot.data.upgradeCurrencyShort
+import madhouse.bot.data.PokerSettings
 import madhouse.bot.ui.components.ChannelJournal
 import madhouse.bot.ui.fmtCount
 
+private val unlockedColor = Color(0xFF2E7D32)
+
 @Composable
-fun DiceTab(
+fun CasinoTab(
+    dice: DiceSettings,
+    poker: PokerSettings,
+    bucks: Long?,
+    diceRewards: List<CasinoCombo>,
+    pokerRewards: List<CasinoCombo>,
+    chipPrice: Int?,
+    diceLog: List<String>,
+    pokerLog: List<String>,
+    onDice: (DiceSettings) -> Unit,
+    onPoker: (PokerSettings) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { onRefresh() }
+    Column(modifier = Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = page) {
+            Tab(selected = page == 0, onClick = { page = 0 }, text = { Text("Кости") })
+            Tab(selected = page == 1, onClick = { page = 1 }, text = { Text("Покер") })
+        }
+        if (page == 0) {
+            DicePage(dice, bucks, diceRewards, diceLog, onDice)
+        } else {
+            PokerPage(poker, bucks, chipPrice, pokerRewards, pokerLog, onPoker)
+        }
+    }
+}
+
+@Composable
+private fun DicePage(
     settings: DiceSettings,
+    bucks: Long?,
+    rewards: List<CasinoCombo>,
     log: List<String>,
     onChange: (DiceSettings) -> Unit,
 ) {
@@ -85,8 +83,9 @@ fun DiceTab(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp),
     ) {
+        BalanceLine(bucks)
         Text(
-            "Вне боёв. Число перебросов берётся из ответа сервера. Пока попыток хватает на тройку — добираем её, пару забираем только если тройка уже не собирается.",
+            "Бесплатная — раз в сутки. Игра за баксы идёт сразу, как бесплатная уже сыграна, и уменьшает счётчик. Если бесплатная ещё доступна, она играется отдельно и в счётчик не входит.",
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(vertical = 8.dp),
         )
@@ -103,40 +102,132 @@ fun DiceTab(
             Text("Игра за баксы")
         }
         if (settings.paidPlay) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Количество платных игр")
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { onChange(settings.copy(paidCount = (settings.paidCount - 1).coerceAtLeast(0))) }) {
-                    Text("−", style = MaterialTheme.typography.titleLarge)
-                }
-                Text(settings.paidCount.toString(), fontWeight = FontWeight.SemiBold)
-                IconButton(onClick = { onChange(settings.copy(paidCount = settings.paidCount + 1)) }) {
-                    Text("+", style = MaterialTheme.typography.titleLarge)
-                }
+            CountRow("Количество платных игр", settings.paidCount) {
+                onChange(settings.copy(paidCount = it))
             }
         }
-        Text("Приоритетные комбинации", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
-        Text("Пары", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-        dicePairCombos.forEach { combo ->
-            DiceComboRow(combo, combo in settings.priorityCombos) { checked ->
-                onChange(settings.copy(priorityCombos = settings.priorityCombos.toggled(combo, checked)))
-            }
+        ComboList(
+            title = "Приоритетные комбинации",
+            rewards = rewards,
+            selected = settings.priorityCombos,
+            empty = "Таблица наград появится после входа в игру",
+        ) { id, checked ->
+            onChange(settings.copy(priorityCombos = settings.priorityCombos.toggled(id, checked)))
         }
-        Text("Тройки", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-        diceTripleCombos.forEach { combo ->
-            DiceComboRow(combo, combo in settings.priorityCombos) { checked ->
-                onChange(settings.copy(priorityCombos = settings.priorityCombos.toggled(combo, checked)))
-            }
-        }
-        ChannelJournal("Журнал", log)
+        ChannelJournal("Журнал костей", log)
     }
 }
 
 @Composable
-private fun DiceComboRow(combo: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun PokerPage(
+    settings: PokerSettings,
+    bucks: Long?,
+    chipPrice: Int?,
+    rewards: List<CasinoCombo>,
+    log: List<String>,
+    onChange: (PokerSettings) -> Unit,
+) {
+    val price = chipPrice?.let { "$it баксов" } ?: "цену пришлёт сервер"
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp),
+    ) {
+        BalanceLine(bucks)
+        Text(
+            "Фишка покупается за $price перед игрой, если её нет. Счётчик — число раздач. Обмен карты берётся из exchangesRemaining.",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Включить покер", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            Switch(checked = settings.enabled, onCheckedChange = { onChange(settings.copy(enabled = it)) })
+        }
+        CountRow("Количество игр", settings.paidCount) {
+            onChange(settings.copy(paidCount = it))
+        }
+        ComboList(
+            title = "Приоритетные комбинации",
+            rewards = rewards,
+            selected = settings.priorityCombos,
+            empty = "Таблица наград появится после входа в игру",
+        ) { id, checked ->
+            onChange(settings.copy(priorityCombos = settings.priorityCombos.toggled(id, checked)))
+        }
+        ChannelJournal("Журнал покера", log)
+    }
+}
+
+@Composable
+private fun BalanceLine(bucks: Long?) {
+    Text(
+        "Баксы: ${bucks?.let { fmtCount(it) } ?: "—"}",
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 8.dp),
+    )
+}
+
+@Composable
+private fun CountRow(label: String, count: Int, onChange: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label)
+        Spacer(Modifier.weight(1f))
+        IconButton(onClick = { onChange((count - 1).coerceAtLeast(0)) }) {
+            Text("−", style = MaterialTheme.typography.titleLarge)
+        }
+        Text(count.toString(), fontWeight = FontWeight.SemiBold)
+        IconButton(onClick = { onChange(count + 1) }) {
+            Text("+", style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
+
+@Composable
+private fun ComboList(
+    title: String,
+    rewards: List<CasinoCombo>,
+    selected: Set<String>,
+    empty: String,
+    onToggle: (String, Boolean) -> Unit,
+) {
+    Text(title, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+    if (rewards.isEmpty()) {
+        Text(empty, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 4.dp))
+        return
+    }
+    rewards.forEach { combo ->
+        ComboRow(combo, combo.id in selected) { checked -> onToggle(combo.id, checked) }
+    }
+}
+
+@Composable
+private fun ComboRow(combo: CasinoCombo, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
         Checkbox(checked = checked, onCheckedChange = onCheckedChange)
-        Text(combo)
+        Column(modifier = Modifier.weight(1f).padding(top = 10.dp)) {
+            Text(combo.title, fontWeight = FontWeight.Medium)
+            Text(combo.reward, style = MaterialTheme.typography.bodySmall)
+            if (combo.pieces.isNotEmpty()) {
+                Text(piecesText(combo.pieces), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+private fun piecesText(pieces: List<CasinoPiece>) = buildAnnotatedString {
+    pieces.forEachIndexed { index, piece ->
+        if (index > 0) append(" · ")
+        val label = if (piece.total > 1) "${piece.label} ${piece.unlocked}/${piece.total}" else piece.label
+        if (piece.done) {
+            withStyle(SpanStyle(color = unlockedColor)) { append(label) }
+        } else {
+            append(label)
+        }
     }
 }
 

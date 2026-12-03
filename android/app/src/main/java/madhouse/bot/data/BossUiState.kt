@@ -14,6 +14,7 @@ data class BossUiState(
     val upgradeWeaponCurrency: String = "gold",
     val upgradePetCurrency: String = "gold",
     val diceSettings: DiceSettings = DiceSettings(),
+    val pokerSettings: PokerSettings = PokerSettings(),
     val statUpgrades: StatUpgradeSettings = StatUpgradeSettings(),
     val statProgress: StatUpgradeProgress = StatUpgradeProgress(),
     val pvpSettings: PvpSettings = PvpSettings(),

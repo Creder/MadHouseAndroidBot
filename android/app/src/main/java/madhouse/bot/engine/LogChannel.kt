@@ -10,6 +10,7 @@ enum class LogChannel {
     Friend,
     Mutagen,
     Dice,
+    Poker,
     Pvp,
     Drop,
 }

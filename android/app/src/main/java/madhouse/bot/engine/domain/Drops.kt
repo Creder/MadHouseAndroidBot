@@ -24,6 +24,7 @@ fun logStat(text: String) = EngineRuntime.bridge.postLog(LogChannel.Stat, text)
 fun logFriend(text: String) = EngineRuntime.bridge.postLog(LogChannel.Friend, text)
 fun logMutagen(text: String) = EngineRuntime.bridge.postLog(LogChannel.Mutagen, text)
 fun logDice(text: String) = EngineRuntime.bridge.postLog(LogChannel.Dice, text)
+fun logPoker(text: String) = EngineRuntime.bridge.postLog(LogChannel.Poker, text)
 fun logPvp(text: String) = EngineRuntime.bridge.postLog(LogChannel.Pvp, text)
 fun logDrop(text: String) = EngineRuntime.bridge.postSessionDrop(text)
 

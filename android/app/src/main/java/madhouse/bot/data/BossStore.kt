@@ -47,6 +47,8 @@ class BossStore(private val context: Context) {
         private set
     var diceSettings: DiceSettings = DiceSettings()
         private set
+    var pokerSettings: PokerSettings = PokerSettings()
+        private set
     var statUpgrades: StatUpgradeSettings = StatUpgradeSettings()
         private set
     var statProgress: StatUpgradeProgress = StatUpgradeProgress()
@@ -213,6 +215,22 @@ class BossStore(private val context: Context) {
         configRepo.writeDice(safe)
     }
 
+    fun refreshPokerPaidCount(): Boolean {
+        val config = configRepo.read() ?: return false
+        val count = config.optJSONObject("poker")?.optInt("paid_count", pokerSettings.paidCount)
+            ?: return false
+        val safe = count.coerceAtLeast(0)
+        if (safe == pokerSettings.paidCount) return false
+        pokerSettings = pokerSettings.copy(paidCount = safe)
+        return true
+    }
+
+    fun setPokerSettings(next: PokerSettings) {
+        val safe = next.copy(paidCount = next.paidCount.coerceIn(0, 999))
+        pokerSettings = safe
+        configRepo.writePoker(safe)
+    }
+
     fun setStatUpgrades(next: StatUpgradeSettings) {
         statUpgrades = next
         configRepo.writeStatUpgrades(next)
@@ -287,6 +305,7 @@ class BossStore(private val context: Context) {
 
     private fun applySideActivities(load: ConfigRepository.SideActivityLoad) {
         diceSettings = load.dice
+        pokerSettings = load.poker
         statUpgrades = load.statUpgrades
         pvpSettings = load.pvp
     }

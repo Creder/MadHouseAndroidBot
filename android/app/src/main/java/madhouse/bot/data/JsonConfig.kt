@@ -67,6 +67,7 @@ object JsonConfig {
             mutagenTargets = targets,
             befriend = yesFlag(root.opt("befriend"), default = true),
             dice = parseDiceSettings(root),
+            poker = parsePokerSettings(root),
             statUpgrades = parseStatUpgrades(root),
             pvp = parsePvpSettings(root),
         )
@@ -103,6 +104,20 @@ object JsonConfig {
             paidPlay = yesFlag(dice?.opt("paid")),
             paidCount = dice?.optInt("paid_count", 0)?.coerceAtLeast(0) ?: 0,
             priorityCombos = combos.ifEmpty { defaultDiceCombos.toSet() },
+        )
+    }
+
+    fun parsePokerSettings(root: JSONObject): PokerSettings {
+        val poker = root.optJSONObject("poker")
+        val combos = poker?.optString("priority_combos").orEmpty()
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        return PokerSettings(
+            enabled = yesFlag(poker?.opt("enabled")),
+            paidCount = poker?.optInt("paid_count", 0)?.coerceAtLeast(0) ?: 0,
+            priorityCombos = combos.ifEmpty { defaultPokerCombos.toSet() },
         )
     }
 

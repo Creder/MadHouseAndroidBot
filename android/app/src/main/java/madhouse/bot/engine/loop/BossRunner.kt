@@ -13,6 +13,7 @@ import madhouse.bot.engine.domain.befriendAfterFight
 import madhouse.bot.engine.domain.ensureDailyCharacterStats
 import madhouse.bot.engine.domain.PaidAttemptGate
 import madhouse.bot.engine.domain.ensureDailyDice
+import madhouse.bot.engine.domain.ensurePoker
 import madhouse.bot.engine.domain.ensureDailyPvpEnergyRefill
 import madhouse.bot.engine.domain.fight
 import madhouse.bot.engine.domain.logBattle
@@ -64,6 +65,7 @@ class BossRunner(private val context: Context) {
         var statRunDay: LocalDate? = null
         var diceRunDay: LocalDate? = null
         val dicePaidGate = PaidAttemptGate()
+        val pokerPaidGate = PaidAttemptGate()
         var pvpEnergyRefillDay: LocalDate? = null
         var battleResumeChecked = false
         val progressFile = File(files, "stat_progress.json")
@@ -105,6 +107,15 @@ class BossRunner(private val context: Context) {
                         dayTracker = { diceRunDay },
                         onDayTracked = { diceRunDay = it },
                         paidGate = dicePaidGate,
+                    )
+                    ensurePoker(
+                        api,
+                        settings.poker,
+                        File(files, BotConfig.FILE_NAME),
+                        settings.delayMin,
+                        settings.delayMax,
+                        stopped,
+                        pokerPaidGate,
                     )
                     ensureDailyPvpEnergyRefill(
                         api,

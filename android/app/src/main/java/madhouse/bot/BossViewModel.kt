@@ -25,6 +25,7 @@ import madhouse.bot.data.DiceSettings
 import madhouse.bot.data.GlobalSettings
 import madhouse.bot.data.MutagenChestCard
 import madhouse.bot.data.PvpEnergy
+import madhouse.bot.data.PokerSettings
 import madhouse.bot.data.PvpSettings
 import madhouse.bot.data.SetupSnapshot
 import madhouse.bot.data.StatUpgradeSettings
@@ -37,13 +38,15 @@ import madhouse.bot.engine.LogChannel
 import madhouse.bot.engine.domain.PlayerCard
 import madhouse.bot.engine.domain.parseStatProgressFromMe
 import madhouse.bot.engine.domain.loadMutagenChests
+import madhouse.bot.engine.domain.logDice
 import madhouse.bot.engine.domain.logMutagen
+import madhouse.bot.engine.domain.logPoker
+import madhouse.bot.engine.network.GameApi
 import madhouse.bot.engine.domain.readPlayer
 import madhouse.bot.engine.domain.refreshStash
 import madhouse.bot.engine.domain.scanBosses
 import madhouse.bot.engine.domain.scanGear
 import madhouse.bot.engine.domain.scanWorks
-import madhouse.bot.engine.network.GameApi
 import madhouse.bot.service.BotService
 import madhouse.bot.ui.BossCatalogScanner
 
@@ -104,6 +107,12 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     val diceLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
         .map { rows -> rows.filter { it.first == LogChannel.Dice }.map { it.second }.takeLast(40) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val pokerLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
+        .map { rows -> rows.filter { it.first == LogChannel.Poker }.map { it.second }.takeLast(40) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val diceRewards = EngineRuntime.casino.diceRewards
+    val pokerRewards = EngineRuntime.casino.pokerRewards
+    val pokerChipPrice = EngineRuntime.casino.chipPrice
     val pvpLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
         .map { rows -> rows.filter { it.first == LogChannel.Pvp }.map { it.second }.takeLast(40) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -170,6 +179,9 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
                     if (store.refreshDicePaidCount()) {
                         _uiState.update { it.copy(diceSettings = store.diceSettings) }
                     }
+                    if (store.refreshPokerPaidCount()) {
+                        _uiState.update { it.copy(pokerSettings = store.pokerSettings) }
+                    }
                 }
                 wasRunning = running
                 delay(2_000)
@@ -194,6 +206,7 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
             upgradeWeaponCurrency = store.upgradeWeaponCurrency,
             upgradePetCurrency = store.upgradePetCurrency,
             diceSettings = store.diceSettings,
+            pokerSettings = store.pokerSettings,
             statUpgrades = store.statUpgrades,
             statProgress = store.statProgress,
             pvpSettings = store.pvpSettings,
@@ -419,6 +432,30 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     fun setDiceSettings(value: DiceSettings) {
         store.setDiceSettings(value)
         _uiState.update { it.copy(diceSettings = store.diceSettings) }
+    }
+
+    fun setPokerSettings(value: PokerSettings) {
+        store.setPokerSettings(value)
+        _uiState.update { it.copy(pokerSettings = store.pokerSettings) }
+    }
+
+    fun refreshCasinoCatalog() {
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val token = BotEngine.freshToken(app)
+            if (token.isBlank()) return@launch
+            val api = GameApi(token, { BotEngine.renewToken(app) }, { false })
+            try {
+                EngineRuntime.casino.publishDice(api.obj("GET", "/api/dice-game"))
+            } catch (error: Exception) {
+                logDice("Кости: таблица наград — ${error.message ?: error.javaClass.simpleName}")
+            }
+            try {
+                EngineRuntime.casino.publishPoker(api.obj("GET", "/api/poker-game"))
+            } catch (error: Exception) {
+                logPoker("Покер: таблица наград — ${error.message ?: error.javaClass.simpleName}")
+            }
+        }
     }
 
     fun setStatUpgrades(value: StatUpgradeSettings) {

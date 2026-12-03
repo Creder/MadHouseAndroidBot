@@ -5,6 +5,7 @@ import madhouse.bot.data.DiceSettings
 import madhouse.bot.data.GlobalSettings
 import madhouse.bot.data.JsonConfig
 import madhouse.bot.data.JsonFiles
+import madhouse.bot.data.PokerSettings
 import madhouse.bot.data.PvpSettings
 import madhouse.bot.data.StatUpgradeSettings
 import madhouse.bot.data.mutagenTypes
@@ -75,6 +76,18 @@ class ConfigRepository(filesDir: File) {
                     .put("enabled", JsonConfig.yesNo(next.enabled))
                     .put("free", JsonConfig.yesNo(next.freePlay))
                     .put("paid", JsonConfig.yesNo(next.paidPlay))
+                    .put("paid_count", next.paidCount)
+                    .put("priority_combos", next.priorityCombos.joinToString(",")),
+            )
+        }
+    }
+
+    fun writePoker(next: PokerSettings) {
+        updateJson { root ->
+            root.put(
+                "poker",
+                JSONObject()
+                    .put("enabled", JsonConfig.yesNo(next.enabled))
                     .put("paid_count", next.paidCount)
                     .put("priority_combos", next.priorityCombos.joinToString(",")),
             )
@@ -172,6 +185,7 @@ class ConfigRepository(filesDir: File) {
 
     data class SideActivityLoad(
         val dice: DiceSettings,
+        val poker: PokerSettings,
         val statUpgrades: StatUpgradeSettings,
         val pvp: PvpSettings,
     )
@@ -180,6 +194,7 @@ class ConfigRepository(filesDir: File) {
         val root = config ?: JSONObject()
         return SideActivityLoad(
             dice = JsonConfig.parseDiceSettings(root),
+            poker = JsonConfig.parsePokerSettings(root),
             statUpgrades = JsonConfig.parseStatUpgrades(root),
             pvp = JsonConfig.parsePvpSettings(root),
         )
