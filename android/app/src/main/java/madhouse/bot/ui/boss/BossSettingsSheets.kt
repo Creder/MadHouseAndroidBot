@@ -91,7 +91,6 @@ fun GlobalSettingsSheet(
     var acceptFrom by remember { mutableStateOf(settings.acceptFrom.joinToString(", ")) }
     var acceptInvite by remember { mutableStateOf(settings.acceptFromInvite) }
     var useMedkits by remember { mutableStateOf(settings.useMedkits) }
-    var preventDeath by remember { mutableStateOf(settings.preventDeath) }
     var buyMedkits by remember { mutableStateOf(settings.buyMedkits) }
     var buyQty by remember { mutableStateOf(settings.buyQuantity.toString()) }
     var medkitType by remember { mutableStateOf(settings.medkitType) }
@@ -105,7 +104,6 @@ fun GlobalSettingsSheet(
             TextFieldLike(acceptFrom) { acceptFrom = it }
             ToggleRow("Приглашать всех друзей в бою", acceptInvite) { acceptInvite = it }
             ToggleRow("Пить аптечку", useMedkits) { useMedkits = it }
-            ToggleRow("От смерти", preventDeath) { preventDeath = it }
             ToggleRow("Докупать аптечки", buyMedkits) { buyMedkits = it }
             Text("Докупать, шт")
             TextFieldLike(buyQty) { buyQty = it }
@@ -122,7 +120,6 @@ fun GlobalSettingsSheet(
                             acceptFrom = parseUsernames(acceptFrom),
                             acceptFromInvite = acceptInvite,
                             useMedkits = useMedkits,
-                            preventDeath = preventDeath,
                             buyMedkits = buyMedkits,
                             buyQuantity = buyQty.toIntOrNull() ?: settings.buyQuantity,
                             medkitType = medkitType,

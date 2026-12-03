@@ -50,7 +50,6 @@ class BossRunner(private val context: Context) {
         val api = GameApi(token, { renew() }, stopped)
         val hub = BattleHub(api, stopped)
         val medkits = Medkits()
-        val damage = mutableMapOf<Int, Int>()
         EngineRuntime.bridge.postRunning(true)
         logMain("Запуск движка…")
         var playerId = 0
@@ -274,7 +273,6 @@ class BossRunner(private val context: Context) {
                         settingsNow.delayMin,
                         settingsNow.delayMax,
                         medkits,
-                        damage,
                         ::loadSettings,
                         stopped,
                     )

@@ -38,7 +38,6 @@ fun fight(
     delayMin: Long,
     delayMax: Long,
     medkits: Medkits,
-    damage: MutableMap<Int, Int>,
     settings: () -> Settings,
     stopped: () -> Boolean,
 ): String {
@@ -61,7 +60,6 @@ fun fight(
             delayMin,
             delayMax,
             medkits,
-            damage,
             settings,
             stopped
         )
@@ -94,7 +92,6 @@ private fun fightLoop(
     delayMin: Long,
     delayMax: Long,
     medkits: Medkits,
-    damage: MutableMap<Int, Int>,
     settings: () -> Settings,
     stopped: () -> Boolean,
 ): String {
@@ -134,23 +131,7 @@ private fun fightLoop(
             return ended
         }
         waitAttack(current, receivedAt, stopped)
-        if (snap.useMedkits && snap.preventDeath && !healBefore(
-                api,
-                battleId,
-                current,
-                bossId,
-                medkits,
-                damage,
-                snap,
-                delayMin,
-                delayMax,
-                stopped
-            )
-        ) {
-            battle = null
-            continue
-        }
-        if (snap.useMedkits && !snap.preventDeath && (current.n("playerHealth") ?: 1) <= 0) {
+        if (snap.useMedkits && (current.n("playerHealth") ?: 1) <= 0) {
             if (!drinkOnce(
                     api,
                     battleId,
@@ -399,37 +380,6 @@ private fun cooldownUntil(battle: JSONObject): Long? =
 
 private fun waitCooldown(battle: JSONObject, stopped: () -> Boolean) {
     waitAttack(battle, System.currentTimeMillis(), stopped)
-}
-
-private fun healBefore(
-    api: GameApi,
-    battleId: String,
-    battle: JSONObject,
-    bossId: Int,
-    medkits: Medkits,
-    damage: MutableMap<Int, Int>,
-    snap: Settings,
-    delayMin: Long,
-    delayMax: Long,
-    stopped: () -> Boolean,
-): Boolean {
-    val maxHit = damage[bossId] ?: api.obj("GET", "/api/bosses/$bossId").n("damageMax")?.also {
-        if (it > 0) {
-            damage[bossId] = it
-            logBattle("Максимальный удар босса $it")
-        }
-    }
-    if (maxHit == null || maxHit <= 0) return true
-    var current = battle
-    repeat(6) {
-        val hp = current.n("playerHealth")
-        if (hp == null || hp > maxHit) return true
-        logBattle("Здоровье $hp, удар босса до $maxHit может убить, пью аптечку")
-        val drank = drinkOnce(api, battleId, current, medkits, snap, delayMin, delayMax, stopped)
-        if (!drank) return false
-        current = api.obj("GET", "/api/bosses/battles/$battleId")
-    }
-    return (current.n("playerHealth") ?: 0) > maxHit
 }
 
 private fun drinkOnce(

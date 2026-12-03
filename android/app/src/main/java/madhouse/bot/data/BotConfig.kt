@@ -35,7 +35,6 @@ data class Settings(
     val useMedkits: Boolean,
     val buyMedkits: Boolean,
     val buyQuantity: Int,
-    val preventDeath: Boolean,
     val medkitType: String,
     val workIds: List<Int>,
     val weapons: List<Int>,

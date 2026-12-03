@@ -57,7 +57,6 @@ object JsonConfig {
             useMedkits = yesFlag(med.opt("use"), default = true),
             buyMedkits = yesFlag(med.opt("buy"), default = true),
             buyQuantity = med.optInt("buy_quantity", 100),
-            preventDeath = yesFlag(med.opt("prevent_death"), default = true),
             medkitType = med.optString("type", "heal_10").ifBlank { "heal_10" },
             workIds = intList(root.optJSONArray("work_ids")),
             weapons = intList(root.optJSONArray("upgrade_weapons")),
@@ -81,7 +80,6 @@ object JsonConfig {
             acceptFrom = parseUsernames(root.opt("accept_from")),
             acceptFromInvite = yesFlag(root.opt("accept_from_invite")),
             useMedkits = medkits?.let { yesFlag(it.opt("use"), default = true) } ?: true,
-            preventDeath = medkits?.let { yesFlag(it.opt("prevent_death"), default = true) } ?: true,
             buyMedkits = medkits?.let { yesFlag(it.opt("buy"), default = true) } ?: true,
             buyQuantity = (medkits?.optInt("buy_quantity", 100) ?: 100).coerceIn(1, 100),
             medkitType = when (medkits?.optString("type")) {

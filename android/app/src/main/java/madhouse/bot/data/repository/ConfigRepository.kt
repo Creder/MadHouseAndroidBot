@@ -61,7 +61,6 @@ class ConfigRepository(filesDir: File) {
                     .put("use", JsonConfig.yesNo(settings.useMedkits))
                     .put("buy", JsonConfig.yesNo(settings.buyMedkits))
                     .put("buy_quantity", settings.buyQuantity)
-                    .put("prevent_death", JsonConfig.yesNo(settings.preventDeath))
                     .put("type", settings.medkitType),
             )
             root.put("befriend", JsonConfig.yesNo(settings.befriend))

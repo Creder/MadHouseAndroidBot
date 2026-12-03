@@ -113,7 +113,6 @@ data class GlobalSettings(
     val acceptFrom: List<String> = emptyList(),
     val acceptFromInvite: Boolean = false,
     val useMedkits: Boolean = true,
-    val preventDeath: Boolean = true,
     val buyMedkits: Boolean = true,
     val buyQuantity: Int = 100,
     val medkitType: String = "heal_10",
