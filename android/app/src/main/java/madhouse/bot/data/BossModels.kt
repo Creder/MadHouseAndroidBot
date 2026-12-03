@@ -1,5 +1,8 @@
 package madhouse.bot.data
 
+import org.json.JSONObject
+import java.io.File
+
 data class DropItem(
     val type: String,
     val name: String,
@@ -137,7 +140,9 @@ data class BattleSnapshot(
     val active: Boolean get() = !bossName.isNullOrBlank()
 }
 
-private val trackedTypes = setOf("clothing_item", "weapon", "room", "pet", "ornament")
+private val trackedTypes = setOf(
+    "clothing_item", "weapon", "room", "pet", "ornament", "stash_ingredient",
+)
 
 private val dropKind = mapOf(
     "clothing_item" to "одежда",
@@ -145,6 +150,7 @@ private val dropKind = mapOf(
     "room" to "комната",
     "pet" to "питомец",
     "ornament" to "тату",
+    "stash_ingredient" to "заначка",
 )
 
 val approachLabels = listOf(
@@ -193,9 +199,9 @@ fun BossRow.allUniqueDropsCollected(): Boolean =
     uniqueDropTotal() > 0 && remaining.isEmpty()
 
 fun BossRow.uniqueDropCountLine(): String = when {
-    allUniqueDropsCollected() -> "уникальный дроп: всё выбито"
-    uniqueDropTotal() == 0 -> "уникального дропа нет"
-    else -> "уник. дроп: осталось ${remaining.size} из ${uniqueDropTotal()}"
+    allUniqueDropsCollected() -> "лут: всё выбито"
+    uniqueDropTotal() == 0 -> "уникального лута нет"
+    else -> "лут: осталось ${remaining.size} из ${uniqueDropTotal()}"
 }
 
 fun BossRow.catalystLines(): List<String> {
@@ -330,6 +336,32 @@ private fun blockTitle(code: String, name: String): String = when {
 }
 
 fun isTrackedDrop(type: String): Boolean = type in trackedTypes
+
+/** Детали заначек, которые в stash.json уже открыты (purchaseUnlocked). */
+fun unlockedStashPieces(dir: File): Set<Pair<Int, Int>> {
+    val file = File(dir, "stash.json")
+    if (!file.isFile) return emptySet()
+    val root = try {
+        JSONObject(file.readText())
+    } catch (_: Exception) {
+        return emptySet()
+    }
+    val sets = root.optJSONArray("sets") ?: return emptySet()
+    val out = mutableSetOf<Pair<Int, Int>>()
+    for (index in 0 until sets.length()) {
+        val set = sets.optJSONObject(index) ?: continue
+        val setId = set.optInt("id")
+        if (setId <= 0) continue
+        val pieces = set.optJSONArray("pieces") ?: continue
+        for (pieceIndex in 0 until pieces.length()) {
+            val piece = pieces.optJSONObject(pieceIndex) ?: continue
+            if (!piece.has("purchaseUnlocked") || !piece.optBoolean("purchaseUnlocked")) continue
+            val ingredientId = piece.optInt("id")
+            if (ingredientId > 0) out.add(setId to ingredientId)
+        }
+    }
+    return out
+}
 
 fun groupStash(sets: List<StashSet>): List<StashGroup> {
     val groups = linkedMapOf<String, MutableList<StashSet>>()

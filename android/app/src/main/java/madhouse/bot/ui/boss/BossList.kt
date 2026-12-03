@@ -113,7 +113,7 @@ fun BossList(
                         append("В очереди: ")
                         append(queueCount)
                         if (queueCount > 0) {
-                            append(" · уник. дроп осталось: ")
+                            append(" · лут осталось: ")
                             append(queueUniqueRemaining)
                         }
                     },
@@ -199,7 +199,7 @@ fun BossList(
                                 Text(
                                     buildString {
                                         append("в очереди $queued")
-                                        append(" · уник. $queuedDrops")
+                                        append(" · лут $queuedDrops")
                                     },
                                     color = MaterialTheme.colorScheme.primary,
                                     style = MaterialTheme.typography.bodySmall,
@@ -333,7 +333,7 @@ private fun BossLootDialog(boss: BossRow, onDismiss: () -> Unit) {
                 }
                 if (boss.remaining.isNotEmpty() || boss.unlocked.isNotEmpty()) {
                     Text(
-                        "Уникальный дроп · осталось ${boss.remaining.size} из ${boss.remaining.size + boss.unlocked.size}",
+                        "Лут · осталось ${boss.remaining.size} из ${boss.remaining.size + boss.unlocked.size}",
                         fontWeight = FontWeight.SemiBold,
                     )
                     boss.remaining.forEach { item ->

@@ -7,6 +7,7 @@ import madhouse.bot.data.approachLabels
 import madhouse.bot.data.isTrackedDrop
 import madhouse.bot.data.locatedBoss
 import madhouse.bot.data.stopLabels
+import madhouse.bot.data.unlockedStashPieces
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -27,6 +28,7 @@ class BossDatabaseRepository(filesDir: File) {
         val byName = linkedMapOf<String, BossRow>()
         val rows = mutableListOf<BossRow>()
         val bosses = db?.optJSONArray("bosses")
+        val openedStash = unlockedStashPieces(file.parentFile)
         if (bosses != null) {
             for (index in 0 until bosses.length()) {
                 val item = bosses.optJSONObject(index) ?: continue
@@ -60,6 +62,7 @@ class BossDatabaseRepository(filesDir: File) {
                         unlocked = emptyList(),
                     ),
                     item,
+                    openedStash,
                 )
                 rows.add(row)
                 byName.putIfAbsent(normalize(name), row)
@@ -113,9 +116,10 @@ class BossDatabaseRepository(filesDir: File) {
             if (id > 0) byId[id] = item
         }
         var changed = false
+        val openedStash = unlockedStashPieces(file.parentFile)
         val next = current.map { row ->
             val item = byId[row.id] ?: return@map row
-            val updated = applyProgress(row, item)
+            val updated = applyProgress(row, item, openedStash)
             if (updated == row) row else {
                 changed = true
                 updated
@@ -169,10 +173,26 @@ class BossDatabaseRepository(filesDir: File) {
         return parsed
     }
 
-    private fun applyProgress(row: BossRow, item: JSONObject): BossRow = row.copy(
+    private fun applyProgress(
+        row: BossRow,
+        item: JSONObject,
+        openedStash: Set<Pair<Int, Int>>,
+    ): BossRow {
+        val storedRemaining = readDrops(item.optJSONArray("remaining"))
+        val storedUnlocked = readDrops(item.optJSONArray("unlocked")).toMutableList()
+        val still = mutableListOf<DropItem>()
+        for (drop in storedRemaining) {
+            val key = drop.zoneId?.let { setId -> drop.entityId?.let { setId to it } }
+            if (drop.type == "stash_ingredient" && key != null && key in openedStash) {
+                storedUnlocked.add(drop)
+            } else {
+                still.add(drop)
+            }
+        }
+        return row.copy(
         killCount = item.optInt("killCount", row.killCount).coerceAtLeast(0),
-        remaining = readDrops(item.optJSONArray("remaining")),
-        unlocked = readDrops(item.optJSONArray("unlocked")),
+        remaining = still,
+        unlocked = storedUnlocked,
         rewardExp = item.intOrNull("rewardExp"),
         rewardGold = item.intOrNull("rewardGold"),
         rewardPills = item.intOrNull("rewardPills"),
@@ -181,7 +201,8 @@ class BossDatabaseRepository(filesDir: File) {
         rewardEligible = item.boolOrNull("isRewardEligible"),
         mutagens = readNames(item.optJSONArray("mutagens")),
         catalyst = item.optBoolean("catalyst", false),
-    )
+        )
+    }
 
     private fun readNames(array: JSONArray?): List<String> {
         if (array == null) return emptyList()

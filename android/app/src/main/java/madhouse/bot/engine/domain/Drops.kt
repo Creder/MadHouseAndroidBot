@@ -1,6 +1,7 @@
 package madhouse.bot.engine.domain
 
 import madhouse.bot.data.JsonFiles
+import madhouse.bot.data.unlockedStashPieces
 import madhouse.bot.engine.EngineRuntime
 import madhouse.bot.engine.LogChannel
 import madhouse.bot.engine.network.GameApi
@@ -12,7 +13,7 @@ import org.json.JSONObject
 import java.io.File
 import kotlin.math.max
 
-private val tracked = setOf("clothing_item", "weapon", "room", "pet", "ornament")
+private val tracked = setOf("clothing_item", "weapon", "room", "pet", "ornament", "stash_ingredient")
 
 fun logMain(text: String) = EngineRuntime.bridge.postLog(LogChannel.Main, text)
 fun logBattle(text: String) = EngineRuntime.bridge.postLog(LogChannel.Battle, text)
@@ -128,7 +129,7 @@ class DropDb(private val file: File) {
     }
 
     fun syncFromCard(boss: JSONObject): JSONObject {
-        val fresh = progressOf(boss)
+        val fresh = progressOf(boss, unlockedStashPieces(file.parentFile))
         val id = fresh.optInt("id")
         val previous = find(id)
         if (previous != null) {
@@ -155,12 +156,13 @@ class DropDb(private val file: File) {
 
     fun stopReason(id: Int, stop: String): String? {
         val row = find(id) ?: return null
+        if (promoteUnlockedStash(row, file.parentFile)) save()
         val remaining = row.optJSONArray("remaining")?.length() ?: 0
         val unlocked = row.optJSONArray("unlocked")?.length() ?: 0
         val dropsDone = remaining + unlocked > 0 && remaining == 0
         val levelDone = row.has("isRewardEligible") && !row.optBoolean("isRewardEligible", true)
         val dropsText =
-            "одежда, оружие, комнаты, питомцы и куски татуировок с этого босса уже открыты"
+            "одежда, оружие, комнаты, питомцы, татуировки и детали заначек с этого босса уже открыты"
         val levelText = "достигнут максимальный уровень награды"
         return when (stop) {
             "unique_drops" -> if (dropsDone) dropsText else null
@@ -177,7 +179,7 @@ class DropDb(private val file: File) {
     }
 }
 
-private fun progressOf(boss: JSONObject): JSONObject {
+private fun progressOf(boss: JSONObject, openedStash: Set<Pair<Int, Int>>): JSONObject {
     val state = boss.obj("state") ?: JSONObject()
     val remaining = JSONArray()
     val unlocked = JSONArray()
@@ -189,10 +191,22 @@ private fun progressOf(boss: JSONObject): JSONObject {
         val drop = drops.optJSONObject(i) ?: continue
         when (val type = drop.optString("type")) {
             "stash_ingredient" -> {
-                val setId = drop.n("setId") ?: continue
-                val piece = JSONObject().put("setId", setId)
-                drop.n("ingredientId")?.let { piece.put("ingredientId", it) }
-                stash.put(piece)
+                val setId = drop.n("setId")
+                val ingredientId = drop.n("ingredientId")
+                if (setId != null) {
+                    val piece = JSONObject().put("setId", setId)
+                    if (ingredientId != null) piece.put("ingredientId", ingredientId)
+                    stash.put(piece)
+                }
+                val name = drop.optString("name").ifBlank { drop.optString("title") }.ifBlank {
+                    if (ingredientId != null) "деталь $ingredientId" else "деталь"
+                }
+                val item = JSONObject().put("type", type).put("name", name)
+                if (ingredientId != null) item.put("entityId", ingredientId)
+                if (setId != null) item.put("zoneId", setId)
+                val opened = stashDropOpened(drop) ||
+                    (setId != null && ingredientId != null && (setId to ingredientId) in openedStash)
+                if (opened) unlocked.put(item) else remaining.put(item)
             }
 
             "mutagen" -> {
@@ -239,13 +253,47 @@ private fun progressOf(boss: JSONObject): JSONObject {
         .put("unlocked", unlocked)
 }
 
+/** Заначка на карточке босса: purchaseUnlocked важнее пустого unlockedByBoss. */
+private fun stashDropOpened(drop: JSONObject): Boolean {
+    if (truth(drop, "purchaseUnlocked")) return true
+    val state = drop.obj("playerState") ?: return false
+    return truth(state, "purchaseUnlocked") ||
+        truth(state, "unlocked") ||
+        truth(state, "unlockedByBoss") ||
+        truth(state, "owned")
+}
+
+private fun truth(obj: JSONObject, key: String): Boolean =
+    obj.has(key) && !obj.isNull(key) && obj.optBoolean(key)
+
+private fun promoteUnlockedStash(row: JSONObject, dir: File): Boolean {
+    val known = unlockedStashPieces(dir)
+    if (known.isEmpty()) return false
+    val remaining = row.optJSONArray("remaining") ?: return false
+    val unlocked = row.optJSONArray("unlocked") ?: JSONArray().also { row.put("unlocked", it) }
+    val move = mutableListOf<Int>()
+    for (index in 0 until remaining.length()) {
+        val item = remaining.optJSONObject(index) ?: continue
+        if (item.optString("type") != "stash_ingredient") continue
+        val setId = item.n("zoneId") ?: continue
+        val ingredientId = item.n("entityId") ?: continue
+        if (setId to ingredientId in known) move.add(index)
+    }
+    if (move.isEmpty()) return false
+    move.sortedDescending().forEach { index ->
+        unlocked.put(remaining.optJSONObject(index))
+        remaining.remove(index)
+    }
+    return true
+}
+
 private fun JSONObject?.amount(field: String): Any {
     val value = this?.n(field) ?: return JSONObject.NULL
     return value
 }
 
 private fun matchIndex(remaining: JSONArray, drop: JSONObject): Int {
-    val entity = drop.n("entityId")
+    val entity = drop.n("entityId") ?: drop.n("ingredientId")
     if (entity != null) {
         for (i in 0 until remaining.length()) {
             val item = remaining.optJSONObject(i) ?: continue
