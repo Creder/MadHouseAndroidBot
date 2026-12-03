@@ -113,7 +113,9 @@ fun BossScreen(viewModel: BossViewModel) {
     val scanningWorks by viewModel.scanningWorks.collectAsStateWithLifecycle()
     val scanningStash by viewModel.scanningStash.collectAsStateWithLifecycle()
     val scanningBosses by viewModel.scanningBosses.collectAsStateWithLifecycle()
-    val gearLog by viewModel.gearLog.collectAsStateWithLifecycle()
+    val weaponLog by viewModel.weaponLog.collectAsStateWithLifecycle()
+    val petLog by viewModel.petLog.collectAsStateWithLifecycle()
+    val statLog by viewModel.statLog.collectAsStateWithLifecycle()
     val scanningGear by viewModel.scanningGear.collectAsStateWithLifecycle()
     val mutagenLog by viewModel.mutagenLog.collectAsStateWithLifecycle()
     val mutagenChests by viewModel.mutagenChests.collectAsStateWithLifecycle()
@@ -240,7 +242,9 @@ fun BossScreen(viewModel: BossViewModel) {
                 }
                 3 -> GearTab(
                     items = ui.gear,
-                    log = gearLog,
+                    weaponLog = weaponLog,
+                    petLog = petLog,
+                    statLog = statLog,
                     scanning = scanningGear,
                     gold = player.gold,
                     pills = player.pills,

@@ -74,7 +74,9 @@ import madhouse.bot.ui.fmtCount
 @Composable
 fun GearTab(
     items: List<GearItem>,
-    log: List<String>,
+    weaponLog: List<String>,
+    petLog: List<String>,
+    statLog: List<String>,
     scanning: Boolean,
     gold: Long?,
     pills: Long?,
@@ -90,9 +92,9 @@ fun GearTab(
     onPetCurrency: (String) -> Unit,
     onToggle: (GearItem, Boolean) -> Unit,
 ) {
-    val subPager = rememberPagerState(pageCount = { 4 })
+    val subPager = rememberPagerState(pageCount = { 3 })
     val scope = rememberCoroutineScope()
-    val gearPages = listOf("Оружие", "Питомцы", "Статы", "Журнал")
+    val gearPages = listOf("Оружие", "Питомцы", "Статы")
     val upgradable = items.filter { it.level < it.maxLevel }
     Column(
         modifier = Modifier
@@ -119,6 +121,7 @@ fun GearTab(
                     gold = gold,
                     pills = pills,
                     scanning = scanning,
+                    log = weaponLog,
                     onScan = onScan,
                     onCurrency = onWeaponCurrency,
                     onToggle = onToggle,
@@ -132,24 +135,19 @@ fun GearTab(
                     gold = gold,
                     pills = pills,
                     scanning = scanning,
+                    log = petLog,
                     onScan = onScan,
                     onCurrency = onPetCurrency,
                     onToggle = onToggle,
                 )
-                2 -> StatsUpgradePage(
+                else -> StatsUpgradePage(
                     statSettings = statSettings,
                     statProgress = statProgress,
                     onStatChange = onStatChange,
+                    log = statLog,
                     onRefresh = onRefreshStatProgress,
                     onFetch = onFetchStatProgress,
                 )
-                else -> Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 12.dp),
-                ) {
-                    ChannelJournal("Журнал прокачки", log, startOpen = true)
-                }
             }
         }
     }
@@ -165,6 +163,7 @@ private fun GearListPage(
     gold: Long?,
     pills: Long?,
     scanning: Boolean,
+    log: List<String>,
     onScan: () -> Unit,
     onCurrency: (String) -> Unit,
     onToggle: (GearItem, Boolean) -> Unit,
@@ -207,6 +206,9 @@ private fun GearListPage(
                 GearCard(item, currency) { checked -> onToggle(item, checked) }
             }
         }
+        item("$kind-log") {
+            ChannelJournal(if (kind == "weapon") "Журнал оружия" else "Журнал питомцев", log)
+        }
     }
 }
 
@@ -214,6 +216,7 @@ private fun GearListPage(
 private fun StatsUpgradePage(
     statSettings: StatUpgradeSettings,
     statProgress: StatUpgradeProgress,
+    log: List<String>,
     onStatChange: (StatUpgradeSettings) -> Unit,
     onRefresh: () -> Unit,
     onFetch: () -> Unit,
@@ -264,6 +267,9 @@ private fun StatsUpgradePage(
                 statProgress.rageLimit,
                 statProgress.rageRemaining,
             ) { onStatChange(statSettings.copy(rage = it)) }
+        }
+        item("stats-log") {
+            ChannelJournal("Журнал статов", log)
         }
     }
 }

@@ -58,23 +58,23 @@ fun runCharacterStats(
         remaining == null || remaining > 0
     }
     if (pending.isEmpty()) {
-        logGear("Прокачка статов: дневной лимит по всем включённым статам")
+        logStat("Прокачка статов: дневной лимит по всем включённым статам")
         return
     }
-    logGear("Прокачка статов: ${pending.joinToString(", ")}")
+    logStat("Прокачка статов: ${pending.joinToString(", ")}")
     var progress = readProgressRoot(progressFile)
     for (stat in pending) {
         if (stopped()) throw Stopped()
         var remaining = readDailyRemaining(progressFile, stat)
         if (remaining != null && remaining <= 0) {
-            logGear("Статы $stat: дневной лимит исчерпан")
+            logStat("Статы $stat: дневной лимит исчерпан")
             continue
         }
         statLoop@ while (true) {
             if (stopped()) throw Stopped()
             remaining = readDailyRemaining(progressFile, stat)
             if (remaining != null && remaining <= 0) {
-                logGear("Статы $stat: дневной лимит исчерпан")
+                logStat("Статы $stat: дневной лимит исчерпан")
                 break
             }
             sleepMs(2_000, stopped)
@@ -87,7 +87,7 @@ fun runCharacterStats(
                         val wait =
                             ((error.payload as? JSONObject)?.optDouble("retryAfterSeconds", 5.0)
                                 ?: 5.0) * 1000
-                        logGear("Статы: лимит запросов, жду ${wait.toLong() / 1000} с")
+                        logStat("Статы: лимит запросов, жду ${wait.toLong() / 1000} с")
                         sleepMs(wait.toLong().coerceAtLeast(2_000), stopped)
                         continue@statLoop
                     }
@@ -95,7 +95,7 @@ fun runCharacterStats(
                     409 -> {
                         progress =
                             markStatDailyExhausted(progress, progressFile, stat, error.payload)
-                        logGear("Статы $stat: дневной лимит (409)")
+                        logStat("Статы $stat: дневной лимит (409)")
                         break@statLoop
                     }
 
@@ -103,10 +103,10 @@ fun runCharacterStats(
                         if (isDailyLimitPayload(error.payload)) {
                             progress =
                                 markStatDailyExhausted(progress, progressFile, stat, error.payload)
-                            logGear("Статы $stat: дневной лимит")
+                            logStat("Статы $stat: дневной лимит")
                             break@statLoop
                         }
-                        logGear("Статы ($stat): $error")
+                        logStat("Статы ($stat): $error")
                         break@statLoop
                     }
                 }
@@ -120,9 +120,9 @@ fun runCharacterStats(
             if (result.opt("success") == false) {
                 if (errorText.contains("daily") && errorText.contains("limit")) {
                     progress = markStatDailyExhausted(progress, progressFile, stat, result)
-                    logGear("Статы $stat: дневной лимит")
+                    logStat("Статы $stat: дневной лимит")
                 } else {
-                    logGear("Статы ($stat): ${result.optString("error", "ошибка")}")
+                    logStat("Статы ($stat): ${result.optString("error", "ошибка")}")
                 }
                 break@statLoop
             }
@@ -136,10 +136,10 @@ fun runCharacterStats(
             val dailyLimit = slot?.optInt("dailyLimit", 0) ?: 0
             val dailyUsed = slot?.optInt("dailyUsed", 0) ?: 0
             if (dailyRemaining >= 0) {
-                logGear("Статы $stat: $dailyUsed/$dailyLimit (осталось $dailyRemaining)")
+                logStat("Статы $stat: $dailyUsed/$dailyLimit (осталось $dailyRemaining)")
                 if (dailyRemaining <= 0) break@statLoop
             } else if (upgrade == null) {
-                logGear("Статы ($stat): нет данных лимита в ответе, останавливаюсь")
+                logStat("Статы ($stat): нет данных лимита в ответе, останавливаюсь")
                 break@statLoop
             }
         }

@@ -92,8 +92,14 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     val mutagenLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
         .map { rows -> rows.filter { it.first == LogChannel.Mutagen }.map { it.second }.takeLast(40) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val gearLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
-        .map { rows -> rows.filter { it.first == LogChannel.Gear }.map { it.second }.takeLast(40) }
+    val weaponLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
+        .map { rows -> rows.filter { it.first == LogChannel.Weapon }.map { it.second }.takeLast(40) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val petLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
+        .map { rows -> rows.filter { it.first == LogChannel.Pet }.map { it.second }.takeLast(40) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val statLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
+        .map { rows -> rows.filter { it.first == LogChannel.Stat }.map { it.second }.takeLast(40) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val diceLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
         .map { rows -> rows.filter { it.first == LogChannel.Dice }.map { it.second }.takeLast(40) }

@@ -187,8 +187,9 @@ fun runGear(
         } else {
             api.obj("PUT", "/api/pets/select", JSONObject().put("petId", id))
         }
+        val log = if (kind == "weapon") ::logWeapon else ::logPet
         if (selected.opt("success") == false) {
-            logGear("не выбрал $label")
+            log("не выбрал $label")
             continue
         }
         while (true) {
@@ -207,7 +208,7 @@ fun runGear(
                 }
             }
             if (level >= cap) {
-                logGear("$label уже $level/$cap")
+                log("$label уже $level/$cap")
                 noteGear(gearFile, kind, id, level, cap, cost, currency)
                 break
             }
@@ -223,12 +224,12 @@ fun runGear(
                     sleepMs(2000, stopped)
                     continue
                 }
-                logGear("не прокачал $label: $error")
+                log("не прокачал $label: $error")
                 broke = true
                 break
             }
             if (result.opt("success") == false) {
-                logGear("не прокачал $label: ${result.optString("error")}")
+                log("не прокачал $label: ${result.optString("error")}")
                 broke = true
                 break
             }
@@ -236,11 +237,11 @@ fun runGear(
             val after = result.n("levelAfter")
             val succeeded = result.optBoolean("upgradeSucceeded", true)
             if (succeeded && before != null && after != null) {
-                logGear("$label: $before → $after")
+                log("$label: $before → $after")
             } else {
                 val spent = result.n("chargedAmount")
                 val spentText = if (spent != null) ", −$spent" else ""
-                logGear("$label: мимо, ${after ?: level}/$cap$spentText")
+                log("$label: мимо, ${after ?: level}/$cap$spentText")
             }
             noteGear(gearFile, kind, id, after ?: level, cap, cost, currency)
             if ((after ?: level) >= cap) break

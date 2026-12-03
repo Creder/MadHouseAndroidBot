@@ -140,7 +140,8 @@ fun refreshStash(context: Context): String {
 
 fun scanGear(context: Context): String {
     val api = apiOrNull(context) ?: return "Нет сессии Telegram"
-    logGear("Скан оружия и питомцев…")
+    logWeapon("Скан оружия…")
+    logPet("Скан питомцев…")
     val weapons = catalog(api, 1, "weaponId")
     val pets = catalog(api, 9, "petId")
     val file = File(context.filesDir, "gear.json")
@@ -151,8 +152,10 @@ fun scanGear(context: Context): String {
             .put("weapons", weapons)
             .put("pets", pets),
     )
-    logGear("Оружие ${weapons.length()}, питомцы ${pets.length()}")
-    logGear("Скан оружия и питомцев завершён")
+    logWeapon("Оружие: ${weapons.length()}")
+    logPet("Питомцы: ${pets.length()}")
+    logWeapon("Скан оружия завершён")
+    logPet("Скан питомцев завершён")
     return "Оружие ${weapons.length()}, питомцы ${pets.length()}"
 }
 
