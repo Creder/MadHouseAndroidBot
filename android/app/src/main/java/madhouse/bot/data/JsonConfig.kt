@@ -19,7 +19,7 @@ object JsonConfig {
             bosses.add(
                 BossPick(
                     name = name,
-                    stop = row.optString("stop", "never"),
+                    stop = normalizeStop(row.optString("stop", "unique_drops")),
                     approach = row.optString("approach", "invites"),
                     invite = row.optString("invite", "none"),
                 ),

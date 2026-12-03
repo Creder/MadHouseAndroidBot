@@ -168,10 +168,13 @@ val mutagenTypes = listOf("I", "A", "X", "F", "S", "Z", "W")
 
 val stopLabels = listOf(
     "unique_drops" to "пока не выпадет всё",
-    "reward_level" to "до максимального уровня",
     "never" to "бесконечно",
-    "either" to "пока не выпадет всё или не достигнут уровень",
 )
+
+fun normalizeStop(raw: String): String = when (raw) {
+    "never" -> "never"
+    else -> "unique_drops"
+}
 
 fun labelOf(options: List<Pair<String, String>>, code: String): String =
     options.firstOrNull { it.first == code }?.second ?: options.first().second

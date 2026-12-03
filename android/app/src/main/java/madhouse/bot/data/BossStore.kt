@@ -118,6 +118,24 @@ class BossStore(private val context: Context) {
         return changed
     }
 
+    fun refreshQueue(): Boolean {
+        val bosses = configRepo.read()?.optJSONArray("bosses") ?: return false
+        val queued = mutableSetOf<String>()
+        for (index in 0 until bosses.length()) {
+            val name = bosses.optJSONObject(index)?.optString("name")?.trim()?.lowercase().orEmpty()
+            if (name.isNotEmpty()) queued.add(name)
+        }
+        var changed = false
+        rows = rows.map { row ->
+            val on = row.name.trim().lowercase() in queued
+            if (row.enabled == on) row else {
+                changed = true
+                row.copy(enabled = on)
+            }
+        }
+        return changed
+    }
+
     fun refreshWorks(): Boolean {
         val (next, changed) = worksGearRepo.refreshWorks(works)
         if (changed) works = next

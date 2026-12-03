@@ -160,21 +160,11 @@ class DropDb(private val file: File) {
         val remaining = row.optJSONArray("remaining")?.length() ?: 0
         val unlocked = row.optJSONArray("unlocked")?.length() ?: 0
         val dropsDone = remaining + unlocked > 0 && remaining == 0
-        val levelDone = row.has("isRewardEligible") && !row.optBoolean("isRewardEligible", true)
         val dropsText =
             "одежда, оружие, комнаты, питомцы, татуировки и детали заначек с этого босса уже открыты"
-        val levelText = "достигнут максимальный уровень награды"
         return when (stop) {
-            "unique_drops" -> if (dropsDone) dropsText else null
-            "reward_level" -> if (levelDone) levelText else null
-            "either" -> when {
-                dropsDone && levelDone -> "уровень награды и уникальный дроп уже закрыты"
-                dropsDone -> dropsText
-                levelDone -> levelText
-                else -> null
-            }
-
-            else -> null
+            "never" -> null
+            else -> if (dropsDone) dropsText else null
         }
     }
 }

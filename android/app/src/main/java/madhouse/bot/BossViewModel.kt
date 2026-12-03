@@ -152,7 +152,7 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
             while (isActive) {
                 val running = EngineRuntime.bridge.engineRunning.value
                 if (running || wasRunning) {
-                    if (store.refreshProgress()) {
+                    if (store.refreshProgress() || store.refreshQueue()) {
                         _uiState.update { it.copy(floors = groupBosses(store.rows)) }
                     }
                     if (store.refreshWorks()) {

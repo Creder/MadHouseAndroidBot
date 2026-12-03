@@ -3,6 +3,7 @@ package madhouse.bot.engine.loop
 import android.content.Context
 import madhouse.bot.data.BossPick
 import madhouse.bot.data.BotConfig
+import madhouse.bot.data.JsonFiles
 import madhouse.bot.data.Settings
 import madhouse.bot.engine.BotEngine
 import madhouse.bot.engine.EngineRuntime
@@ -151,7 +152,13 @@ class BossRunner(private val context: Context) {
                         }
                     }
                     if (current == null) {
-                        val open = order.filter { db.stopReason(it.second, it.third.stop) == null }
+                        val open = order.filter { pick ->
+                            val reason = db.stopReason(pick.second, pick.third.stop)
+                            if (reason == null) true else {
+                                leaveQueue(pick.first, reason)
+                                false
+                            }
+                        }
                         if (open.isEmpty()) {
                             logMain("Все выбранные боссы закрыты")
                             sleepMs(settings.pollMs, stopped)
@@ -166,7 +173,7 @@ class BossRunner(private val context: Context) {
                                 db.syncFromCard(card)
                                 val reason = db.stopReason(bossId, flags.stop)
                                 if (reason != null) {
-                                    logMain("Пропуск ${db.name(bossId)}: $reason")
+                                    leaveQueue(pick.first, reason)
                                     cursor += 1
                                     announced = null
                                     continue
@@ -212,7 +219,7 @@ class BossRunner(private val context: Context) {
                             db.syncFromCard(card)
                             val reason = db.stopReason(bossId, flags.stop)
                             if (reason != null) {
-                                logMain("Пропуск ${db.name(bossId)}: $reason")
+                                leaveQueue(pick.first, reason)
                                 cursor += 1
                                 continue
                             }
@@ -278,6 +285,10 @@ class BossRunner(private val context: Context) {
                     )
                     logBattle(outcome)
                     pullBoss(api, db, bossId)
+                    if (flags != null) {
+                        val reason = db.stopReason(bossId, flags.stop)
+                        if (reason != null) leaveQueue(flags.name, reason)
+                    }
                     pullStatistics(api, db)
                     if (settingsNow.befriend) {
                         befriendAfterFight(
@@ -415,6 +426,32 @@ class BossRunner(private val context: Context) {
     private fun renew(): String = BotEngine.renewToken(context)
 
     private fun loadSettings(): Settings = BotConfig.loadOrEmpty(context.filesDir).engineSettings()
+
+    private fun leaveQueue(name: String, reason: String) {
+        val file = File(context.filesDir, BotConfig.FILE_NAME)
+        val root = try {
+            if (!file.isFile) return
+            JSONObject(file.readText(Charsets.UTF_8))
+        } catch (_: Exception) {
+            return
+        }
+        val bosses = root.optJSONArray("bosses") ?: return
+        val next = JSONArray()
+        val key = name.trim().lowercase()
+        var removed = false
+        for (index in 0 until bosses.length()) {
+            val row = bosses.optJSONObject(index) ?: continue
+            if (row.optString("name").trim().lowercase() == key) {
+                removed = true
+                continue
+            }
+            next.put(row)
+        }
+        if (!removed) return
+        root.put("bosses", next)
+        JsonFiles.writeJson(file, root)
+        logMain("Убрал из очереди $name: $reason")
+    }
 
     private fun enabled(db: DropDb, settings: Settings): List<Triple<String, Int, BossPick>> {
         val rows = db.root.optJSONArray("bosses") ?: JSONArray()

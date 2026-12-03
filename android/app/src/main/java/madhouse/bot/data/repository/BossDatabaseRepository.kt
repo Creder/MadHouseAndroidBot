@@ -6,7 +6,7 @@ import madhouse.bot.data.DropItem
 import madhouse.bot.data.approachLabels
 import madhouse.bot.data.isTrackedDrop
 import madhouse.bot.data.locatedBoss
-import madhouse.bot.data.stopLabels
+import madhouse.bot.data.normalizeStop
 import madhouse.bot.data.unlockedStashPieces
 import org.json.JSONArray
 import org.json.JSONObject
@@ -164,7 +164,7 @@ class BossDatabaseRepository(filesDir: File) {
             parsed.add(
                 ConfigBoss(
                     name = name,
-                    stop = item.optString("stop", "either").takeIf { it in stopCodes } ?: "either",
+                    stop = normalizeStop(item.optString("stop", "unique_drops")),
                     approach = item.optString("approach", "invites").takeIf { it in approachCodes } ?: "invites",
                     invite = normalizeInvite(item.opt("invite")),
                 ),
@@ -242,7 +242,6 @@ private data class ConfigBoss(
     val invite: String,
 )
 
-private val stopCodes = stopLabels.map { it.first }.toSet()
 private val approachCodes = approachLabels.map { it.first }.toSet()
 
 private fun normalize(value: String): String = value.trim().lowercase().split(Regex("\\s+")).joinToString(" ")
