@@ -49,6 +49,7 @@ fun runDice(
 ) {
     if (!settings.enabled) return
     if (!settings.freePlay && !settings.paidPlay) return
+    setEngineActivity("Казино · кости")
     logDice("Кости: проверяю доступные игры")
     var hub = fetchDice(api)
     val priorities = settings.priorityCombos

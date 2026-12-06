@@ -37,6 +37,7 @@ private fun runPoker(
     delayMax: Long,
     stopped: () -> Boolean,
 ) {
+    setEngineActivity("Казино · покер")
     logPoker("Покер: проверяю стол")
     var hub = fetchPoker(api)
     val strengths = comboStrengths(hub)

@@ -125,6 +125,8 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val engineRunning: StateFlow<Boolean> = EngineRuntime.bridge.engineRunning
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val engineActivity: StateFlow<String> = EngineRuntime.bridge.activity
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "Стоит")
     val toast: StateFlow<String?> = toastFlow
 
     val queueCount: Int

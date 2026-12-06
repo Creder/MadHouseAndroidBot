@@ -38,6 +38,7 @@ fun ensureDailyPvpEnergyRefill(
     if (!settings.enabled || !settings.buyEnergyPills) return
     val today = LocalDate.now()
     if (dayTracker() == today) return
+    setEngineActivity("PVP · энергия")
     try {
         val hub = api.obj("GET", "/api/combat")
         publishCombatHub(hub)
@@ -55,6 +56,7 @@ fun runPvpAfterBoss(
     stopped: () -> Boolean,
 ) {
     if (!settings.enabled) return
+    setEngineActivity("PVP")
     var hub = try {
         api.obj("GET", "/api/combat")
     } catch (error: ApiError) {

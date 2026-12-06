@@ -18,6 +18,7 @@ fun befriendAfterFight(
     stopped: () -> Boolean,
 ) {
     try {
+        setEngineActivity("Заявки в друзья")
         val battle = api.obj("GET", "/api/bosses/battles/$battleId")
         if (battle.optString("status") == "active") return
         val others = battlePeople(battle).filter { it.first != playerId }

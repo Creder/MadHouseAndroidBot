@@ -28,6 +28,7 @@ fun CharacterTab(
     mainLog: List<String>,
     running: Boolean,
     engineRunning: Boolean,
+    engineActivity: String,
     onStart: () -> Unit,
     onStop: () -> Unit,
 ) {
@@ -63,7 +64,13 @@ fun CharacterTab(
                 append("Служба: ")
                 append(if (running) "вкл" else "выкл")
                 append(" · Движок: ")
-                append(if (engineRunning) "бьёт/ждёт" else "стоит")
+                append(
+                    when {
+                        !engineRunning -> "стоит"
+                        engineActivity.isNotBlank() && engineActivity != "Стоит" -> engineActivity
+                        else -> "работает"
+                    },
+                )
             },
             style = MaterialTheme.typography.bodySmall,
         )

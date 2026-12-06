@@ -19,6 +19,7 @@ fun runWorks(
     worksFile: File,
     stopped: () -> Boolean
 ) {
+    setEngineActivity("Работенка")
     for (workId in workIds) {
         if (stopped()) throw Stopped()
         val state = try {
@@ -174,6 +175,7 @@ fun runGear(
 ) {
     val targets = weapons.map { "weapon" to it } + pets.map { "pet" to it }
     if (targets.isEmpty()) return
+    setEngineActivity("Прокачка вещей")
     var broke = false
     for ((kind, id) in targets) {
         if (stopped()) throw Stopped()
@@ -286,6 +288,7 @@ private fun writePretty(file: File, root: JSONObject) {
 
 fun runMutagens(api: GameApi, targets: Map<String, Int>, stopped: () -> Boolean): Boolean {
     if (targets.isEmpty()) return false
+    setEngineActivity("Катализаторы")
     for (type in listOf("I", "A", "X", "F", "S", "Z", "W")) {
         if (stopped()) throw Stopped()
         val target = targets[type] ?: continue

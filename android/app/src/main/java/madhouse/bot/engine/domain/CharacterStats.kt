@@ -61,6 +61,7 @@ fun runCharacterStats(
         logStat("Прокачка статов: дневной лимит по всем включённым статам")
         return
     }
+    setEngineActivity("Прокачка статов")
     logStat("Прокачка статов: ${pending.joinToString(", ")}")
     var progress = readProgressRoot(progressFile)
     for (stat in pending) {

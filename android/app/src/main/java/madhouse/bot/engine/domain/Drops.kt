@@ -28,6 +28,8 @@ fun logPoker(text: String) = EngineRuntime.bridge.postLog(LogChannel.Poker, text
 fun logPvp(text: String) = EngineRuntime.bridge.postLog(LogChannel.Pvp, text)
 fun logDrop(text: String) = EngineRuntime.bridge.postSessionDrop(text)
 
+fun setEngineActivity(text: String) = EngineRuntime.bridge.postActivity(text)
+
 fun noteSessionDrops(bossName: String, names: List<String>) {
     for (name in names) {
         if (name.isBlank()) continue

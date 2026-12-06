@@ -18,6 +18,7 @@ import madhouse.bot.engine.domain.ensureDailyPvpEnergyRefill
 import madhouse.bot.engine.domain.fight
 import madhouse.bot.engine.domain.logBattle
 import madhouse.bot.engine.domain.logMain
+import madhouse.bot.engine.domain.setEngineActivity
 import madhouse.bot.engine.domain.readPlayer
 import madhouse.bot.engine.domain.chestPollDelay
 import madhouse.bot.engine.domain.logMutagen
@@ -143,6 +144,7 @@ class BossRunner(private val context: Context) {
                         nextCraftAt = due.craftAt
                     }
                     if (order.isEmpty() && current == null) {
+                        setEngineActivity("Очередь пуста")
                         logMain("Никого в очереди. В карточке босса включи «В очереди» и Сохранить.")
                         sleepMs(settings.pollMs, stopped)
                         continue
@@ -193,11 +195,13 @@ class BossRunner(private val context: Context) {
                                     continue
                                 }
                                 logBattle("Жду приглашение на босса ${db.name(bossId)}")
+                                setEngineActivity("Жду приглашение · ${db.name(bossId)}")
                                 announced = bossId
                                 waitFrom = System.currentTimeMillis()
                             }
                             val invite = inviteFor(api, bossId)
                             if (invite == null) {
+                                setEngineActivity("Жду приглашение · ${db.name(bossId)}")
                                 val waited = System.currentTimeMillis() - waitFrom
                                 if (waited >= settings.inviteWaitMs && open.size > 1) {
                                     logBattle("нет приглашения на босса ${db.name(bossId)}, дальше по очереди")
@@ -245,8 +249,10 @@ class BossRunner(private val context: Context) {
                             ) {
                                 current = active.optString("battleId") to bossId
                                 logBattle("Уже в бою с боссом ${db.name(bossId)}")
+                                setEngineActivity("Бой · ${db.name(bossId)}")
                             } else if (card.obj("state")?.opt("canStartFight") == false) {
                                 logBattle("Бой с ${db.name(bossId)} сейчас начать нельзя, жду")
+                                setEngineActivity("Жду · ${db.name(bossId)}")
                                 sleepMs(settings.pollMs, stopped)
                                 continue
                             } else {
@@ -255,6 +261,7 @@ class BossRunner(private val context: Context) {
                                     continue
                                 }
                                 logBattle("Начинаю бой с боссом ${db.name(bossId)}")
+                                setEngineActivity("Бой · ${db.name(bossId)}")
                                 val started = api.obj(
                                     "POST",
                                     "/api/bosses/$bossId/battles",
@@ -325,6 +332,7 @@ class BossRunner(private val context: Context) {
                     announced = null
                     priority = false
                     cursor += 1
+                    setEngineActivity("Жду")
                 } catch (_: Stopped) {
                     break
                 } catch (error: ApiError) {
@@ -502,6 +510,7 @@ class BossRunner(private val context: Context) {
                 .ifBlank { invite.optString("battleId") }
             if (battleId.isBlank()) return null
             logBattle("Приоритет: принимаю приглашение на босса ${db.name(bossId)} от $peer")
+            setEngineActivity("Бой · ${db.name(bossId)}")
             return battleId to bossId
         }
         return null
@@ -545,6 +554,7 @@ class BossRunner(private val context: Context) {
                 if (battleId.isEmpty()) continue
                 db.syncFromCard(card)
                 logBattle("Возобновляю бой с ${db.name(bossId)} (подключение к каналу)")
+                setEngineActivity("Бой · ${db.name(bossId)}")
                 return battleId to bossId
             } catch (_: Exception) {
                 continue

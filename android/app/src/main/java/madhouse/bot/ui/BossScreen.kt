@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
@@ -128,6 +129,7 @@ fun BossScreen(viewModel: BossViewModel) {
     val pvpEnergy by viewModel.pvpEnergy.collectAsStateWithLifecycle()
     val sessionDrops by viewModel.sessionDrops.collectAsStateWithLifecycle()
     val engineRunning by viewModel.engineRunning.collectAsStateWithLifecycle()
+    val engineActivity by viewModel.engineActivity.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -168,7 +170,18 @@ fun BossScreen(viewModel: BossViewModel) {
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text("MadHouse") },
+                    title = {
+                        Column {
+                            Text("MadHouse", style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                engineStatusLine(running, engineRunning, engineActivity),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
                     actions = {
                         TextButton(onClick = { showImports = true }) {
                             Text("Настройки")
@@ -209,6 +222,7 @@ fun BossScreen(viewModel: BossViewModel) {
                     mainLog = mainLog,
                     running = running,
                     engineRunning = engineRunning,
+                    engineActivity = engineActivity,
                     onStart = {
                         if (Build.VERSION.SDK_INT >= 33 &&
                             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
@@ -346,5 +360,15 @@ fun BossScreen(viewModel: BossViewModel) {
                 showGlobals = false
             },
         )
+    }
+}
+
+private fun engineStatusLine(running: Boolean, engineRunning: Boolean, activity: String): String {
+    val detail = activity.trim()
+    return when {
+        engineRunning && detail.isNotBlank() && detail != "Стоит" -> detail
+        engineRunning -> "Работает"
+        running -> "Служба включена"
+        else -> "Стоит"
     }
 }

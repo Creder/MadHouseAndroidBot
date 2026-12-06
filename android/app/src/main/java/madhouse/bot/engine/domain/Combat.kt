@@ -44,6 +44,7 @@ fun fight(
 ): String {
     val label = db.name(bossId)
     hub.name(bossId, label)
+    setEngineActivity("Бой · $label")
     repairIfBroken(api, stopped)
     hub.arm(battleId)
     val started = System.currentTimeMillis()

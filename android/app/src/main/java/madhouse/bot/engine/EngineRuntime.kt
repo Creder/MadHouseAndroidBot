@@ -37,11 +37,13 @@ object EngineRuntime {
 
     fun onEngineStarting() {
         bridge.clearSessionDrops()
+        bridge.postActivity("Запуск…")
     }
 
     fun onEngineStopped() {
         battlePanel.clear()
         bridge.postRunning(false)
+        bridge.postActivity("Стоит")
     }
 
     class UiBridge {
@@ -51,6 +53,7 @@ object EngineRuntime {
         private val _engineRunning = MutableStateFlow(false)
         private val _sessionDrops = MutableStateFlow<List<String>>(emptyList())
         private val _dropsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        private val _activity = MutableStateFlow("Стоит")
 
         var formatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
@@ -58,6 +61,7 @@ object EngineRuntime {
         val battle: StateFlow<BattleSnapshot> = _battle.asStateFlow()
         val engineRunning: StateFlow<Boolean> = _engineRunning.asStateFlow()
         val sessionDrops: StateFlow<List<String>> = _sessionDrops.asStateFlow()
+        val activity: StateFlow<String> = _activity.asStateFlow()
         val dropsChanged: SharedFlow<Unit> = _dropsChanged.asSharedFlow()
 
         fun postLog(channel: LogChannel, line: String) {
@@ -89,6 +93,12 @@ object EngineRuntime {
                 Unit
             }
             if (Looper.myLooper() == Looper.getMainLooper()) emit() else main.post(emit)
+        }
+
+        fun postActivity(text: String) {
+            val trimmed = text.trim()
+            val set = { _activity.value = trimmed.ifBlank { if (_engineRunning.value) "Работает" else "Стоит" } }
+            if (Looper.myLooper() == Looper.getMainLooper()) set() else main.post(set)
         }
 
         fun clearSessionDrops() {

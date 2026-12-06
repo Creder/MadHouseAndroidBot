@@ -18,6 +18,7 @@ fun loadMutagenChests(api: GameApi): List<MutagenChestCard> =
 
 /** Забрать готовый ящик и поставить следующий на открытие. Ускорение и платный слот не покупаются. */
 fun runMutagenChests(api: GameApi, stopped: () -> Boolean) {
+    setEngineActivity("Ящики катализаторов")
     val root = try {
         api.obj("GET", "/api/mutagens/chests/state")
     } catch (error: ApiError) {
