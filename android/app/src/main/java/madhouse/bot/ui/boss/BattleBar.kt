@@ -104,6 +104,7 @@ fun BattleBar(
                                     person.name.equals(myName, ignoreCase = true)
                                 val dmg = person.damageDealt?.let { ", урон ${fmtCount(it.toLong())}" }.orEmpty()
                                 val leader = if (person.leader) ", лидер" else ""
+                                val mark = person.rank?.let { "$it." } ?: "·"
                                 val suffix = buildString {
                                     if (isSelf) append(", ты")
                                     if (wounded) append(", ранен")
@@ -140,7 +141,7 @@ fun BattleBar(
                                 }
                                 val padded = isSelf || wounded
                                 Text(
-                                    text = "  · ${person.name}$suffix",
+                                    text = "  $mark ${person.name}$suffix",
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(vertical = 2.dp)

@@ -12,6 +12,7 @@ import madhouse.bot.data.BattleParticipant
 import madhouse.bot.data.BattleSnapshot
 import madhouse.bot.data.CasinoCombo
 import madhouse.bot.data.MutagenChestCard
+import madhouse.bot.data.applyLeaderboardDamage
 import madhouse.bot.data.applySelfBattleStats
 import madhouse.bot.data.mergeBattleParticipants
 import madhouse.bot.data.parseDiceCombos
@@ -292,6 +293,8 @@ object EngineRuntime {
             selfHealth: Int? = null,
             selfDamage: Int? = null,
             selfPlayerId: Int? = null,
+            leaderboard: JSONArray? = null,
+            leaderPlayerId: Long? = null,
         ) {
             if (!name.isNullOrBlank() && name != "—") bossName = name
             if (nextHp != null) bossHealth = nextHp
@@ -301,6 +304,11 @@ object EngineRuntime {
             if (fresh.isNotEmpty()) {
                 participants = mergeBattleParticipants(participants, fresh)
             }
+            participants = applyLeaderboardDamage(
+                participants,
+                leaderboard,
+                leaderPlayerId,
+            )
             val nick = EngineRuntime.player.card.value.nickname
             participants = applySelfBattleStats(
                 participants,
