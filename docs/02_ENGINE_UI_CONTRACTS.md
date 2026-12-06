@@ -21,6 +21,7 @@
 | `postLog(channel, line)` | Каналы: `Main`, `Battle`, `Work`, `Gear`, `Friend`, `Drop`, `Casino`, `Mutagen`, … — логи на вкладке боссов |
 | `postBattle(BattleSnapshot)` | Панель боя внизу на вкладке «Боссы» (`EngineRuntime.battlePanel` → main thread) |
 | `postRunning(running)` | Синхронизация кнопки Старт/Стоп |
+| `postDropsChanged()` | Сразу перечитать карточку босса после дропа (без ожидания вкладки «Заначки») |
 | `postSessionDrop` / `clearSessionDrops` | Вкладка «Дроп» за сессию |
 
 Подписка в UI: `BossViewModel` и Compose `collectAsStateWithLifecycle()`.

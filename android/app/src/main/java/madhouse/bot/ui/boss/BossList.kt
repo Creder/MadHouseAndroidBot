@@ -62,8 +62,6 @@ fun BossList(
     message: String?,
     running: Boolean,
     engineRunning: Boolean,
-    queueCount: Int,
-    queueUniqueRemaining: Int,
     scanningBosses: Boolean,
     toast: String?,
     bossLog: List<String>,
@@ -72,6 +70,9 @@ fun BossList(
     onBoss: (BossRow) -> Unit,
 ) {
     var confirmClearQueue by remember { mutableStateOf(false) }
+    val queuedBosses = floors.flatMap { floor -> floor.blocks.flatMap { it.bosses } }.filter { it.enabled }
+    val queueCount = queuedBosses.size
+    val queueUniqueRemaining = queuedBosses.sumOf { it.remaining.size }
     Column(
         modifier = Modifier
             .fillMaxSize()

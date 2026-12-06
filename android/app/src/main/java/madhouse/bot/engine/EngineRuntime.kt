@@ -2,8 +2,11 @@ package madhouse.bot.engine
 
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import madhouse.bot.data.BattleParticipant
 import madhouse.bot.data.BattleSnapshot
@@ -45,6 +48,7 @@ object EngineRuntime {
         private val _battle = MutableStateFlow(BattleSnapshot())
         private val _engineRunning = MutableStateFlow(false)
         private val _sessionDrops = MutableStateFlow<List<String>>(emptyList())
+        private val _dropsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
         var formatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
@@ -52,6 +56,7 @@ object EngineRuntime {
         val battle: StateFlow<BattleSnapshot> = _battle.asStateFlow()
         val engineRunning: StateFlow<Boolean> = _engineRunning.asStateFlow()
         val sessionDrops: StateFlow<List<String>> = _sessionDrops.asStateFlow()
+        val dropsChanged: SharedFlow<Unit> = _dropsChanged.asSharedFlow()
 
         fun postLog(channel: LogChannel, line: String) {
             val fullLog = "[" + LocalDateTime.now().format(formatter) + "] " + line
@@ -74,6 +79,14 @@ object EngineRuntime {
         fun postRunning(running: Boolean) {
             val set = { _engineRunning.value = running }
             if (Looper.myLooper() == Looper.getMainLooper()) set() else main.post(set)
+        }
+
+        fun postDropsChanged() {
+            val emit = {
+                _dropsChanged.tryEmit(Unit)
+                Unit
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) emit() else main.post(emit)
         }
 
         fun clearSessionDrops() {

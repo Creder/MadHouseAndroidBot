@@ -62,6 +62,7 @@ class DropDb(private val file: File) {
 
     fun save() {
         JsonFiles.writeJson(file, root, unescapeUnicode = true)
+        EngineRuntime.bridge.postDropsChanged()
     }
 
     fun syncStatistics(api: GameApi): Boolean {
@@ -114,7 +115,6 @@ class DropDb(private val file: File) {
         for (i in 0 until drops.length()) {
             val drop = drops.optJSONObject(i) ?: continue
             if (drop.optString("type") !in tracked) continue
-            if (drop.has("uniqueUnlock") && !drop.optBoolean("uniqueUnlock", true)) continue
             val index = matchIndex(remaining, drop)
             if (index < 0) continue
             dropIndexes.add(index)
@@ -136,6 +136,7 @@ class DropDb(private val file: File) {
         if (previous != null) {
             val kills = max(previous.n("killCount") ?: 0, fresh.n("killCount") ?: 0)
             if (kills > 0 || previous.has("killCount")) fresh.put("killCount", kills)
+            keepKnownUnlocks(previous, fresh)
             for (key in listOf("floor", "floorNumber", "blockCode", "blockName")) {
                 val value = previous.optString(key)
                 if (value.isNotBlank()) fresh.put(key, previous.opt(key))
@@ -281,6 +282,52 @@ private fun promoteUnlockedStash(row: JSONObject, dir: File): Boolean {
 private fun JSONObject?.amount(field: String): Any {
     val value = this?.n(field) ?: return JSONObject.NULL
     return value
+}
+
+private fun keepKnownUnlocks(previous: JSONObject, fresh: JSONObject) {
+    val prevUnlocked = previous.optJSONArray("unlocked") ?: return
+    if (prevUnlocked.length() == 0) return
+    val remaining = fresh.optJSONArray("remaining") ?: return
+    val unlocked = fresh.optJSONArray("unlocked") ?: JSONArray().also { fresh.put("unlocked", it) }
+    val have = (0 until unlocked.length()).mapNotNull { dropKey(unlocked.optJSONObject(it)) }.toMutableSet()
+    val move = mutableListOf<Int>()
+    for (index in 0 until remaining.length()) {
+        val item = remaining.optJSONObject(index) ?: continue
+        val key = dropKey(item) ?: continue
+        if (key in have) {
+            move.add(index)
+            continue
+        }
+        if (unlockedContains(prevUnlocked, item)) {
+            move.add(index)
+            have.add(key)
+        }
+    }
+    if (move.isEmpty()) return
+    move.sortedDescending().forEach { index ->
+        unlocked.put(remaining.optJSONObject(index))
+        remaining.remove(index)
+    }
+}
+
+private fun unlockedContains(unlocked: JSONArray, item: JSONObject): Boolean {
+    val key = dropKey(item) ?: return false
+    for (index in 0 until unlocked.length()) {
+        if (dropKey(unlocked.optJSONObject(index)) == key) return true
+    }
+    return false
+}
+
+private fun dropKey(item: JSONObject?): String? {
+    if (item == null) return null
+    val type = item.optString("type")
+    if (type.isBlank()) return null
+    val entity = item.n("entityId")
+    if (entity != null) return "$type#$entity"
+    val name = item.optString("name")
+    if (name.isBlank()) return null
+    val zone = item.n("zoneId")
+    return "$type:$name:${zone ?: ""}"
 }
 
 private fun matchIndex(remaining: JSONArray, drop: JSONObject): Int {

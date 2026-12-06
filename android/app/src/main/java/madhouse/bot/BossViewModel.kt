@@ -149,6 +149,13 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
             onToast = { toastFlow.value = it },
         )
         reload()
+        viewModelScope.launch {
+            EngineRuntime.bridge.dropsChanged.collect {
+                if (store.refreshProgress() || store.refreshQueue()) {
+                    _uiState.update { it.copy(floors = groupBosses(store.rows)) }
+                }
+            }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
                 refreshPlayer()
