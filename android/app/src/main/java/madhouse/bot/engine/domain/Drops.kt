@@ -31,9 +31,10 @@ fun logDrop(text: String) = EngineRuntime.bridge.postSessionDrop(text)
 fun setEngineActivity(text: String) = EngineRuntime.bridge.postActivity(text)
 
 fun noteSessionDrops(bossName: String, names: List<String>) {
-    for (name in names) {
-        if (name.isBlank()) continue
-        logDrop("$bossName: $name")
+    val clean = names.filter { it.isNotBlank() }
+    for (name in clean) logDrop("$bossName: $name")
+    if (clean.isNotEmpty()) {
+        EngineRuntime.bridge.postUniqueDropAlert("$bossName: ${clean.joinToString(", ")}")
     }
 }
 

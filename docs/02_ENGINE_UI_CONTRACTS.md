@@ -23,6 +23,7 @@
 | `postRunning(running)` | Синхронизация кнопки Старт/Стоп |
 | `postActivity(text)` | Подзаголовок под MadHouse: бой / PVP / казино / прокачка / работенка / ожидание |
 | `postDropsChanged()` | Сразу перечитать карточку босса после дропа (без ожидания вкладки «Заначки») |
+| `postUniqueDropAlert` | Системное уведомление, когда с босса выпал уникальный предмет |
 | `postSessionDrop` / `clearSessionDrops` | Вкладка «Дроп» за сессию |
 
 Подписка в UI: `BossViewModel` и Compose `collectAsStateWithLifecycle()`.

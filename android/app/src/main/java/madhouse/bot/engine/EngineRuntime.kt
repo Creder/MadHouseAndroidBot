@@ -23,6 +23,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Единая точка mutable-состояния движка и моста к UI (вместо разрозненных `object`).
@@ -54,6 +55,7 @@ object EngineRuntime {
         private val _sessionDrops = MutableStateFlow<List<String>>(emptyList())
         private val _dropsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         private val _activity = MutableStateFlow("Стоит")
+        private val uniqueDropListeners = CopyOnWriteArrayList<(String) -> Unit>()
 
         var formatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
@@ -99,6 +101,20 @@ object EngineRuntime {
             val trimmed = text.trim()
             val set = { _activity.value = trimmed.ifBlank { if (_engineRunning.value) "Работает" else "Стоит" } }
             if (Looper.myLooper() == Looper.getMainLooper()) set() else main.post(set)
+        }
+
+        fun addUniqueDropListener(listener: (String) -> Unit) {
+            uniqueDropListeners.addIfAbsent(listener)
+        }
+
+        fun removeUniqueDropListener(listener: (String) -> Unit) {
+            uniqueDropListeners.remove(listener)
+        }
+
+        fun postUniqueDropAlert(line: String) {
+            if (line.isBlank()) return
+            val notify = { uniqueDropListeners.forEach { it(line) } }
+            if (Looper.myLooper() == Looper.getMainLooper()) notify() else main.post(notify)
         }
 
         fun clearSessionDrops() {

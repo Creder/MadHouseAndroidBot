@@ -2,7 +2,9 @@
 <resources>
     <string name="app_name">MadHouse</string>
     <string name="channel_running">Бот работает</string>
+    <string name="channel_drops">Уникальный дроп</string>
     <string name="notification_title">MadHouse в фоне</string>
     <string name="notification_text">Очередь боссов на связи. Экран можно выключить.</string>
+    <string name="notification_unique_drop">Уникальный предмет</string>
     <string name="notification_stop">Стоп</string>
 </resources>
