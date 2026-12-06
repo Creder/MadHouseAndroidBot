@@ -1,8 +1,10 @@
 package madhouse.bot.engine.realtime
 
+import madhouse.bot.data.optBattleLeaderboard
 import madhouse.bot.data.optBattleRoster
 import madhouse.bot.engine.EngineRuntime
 import madhouse.bot.engine.domain.logBattle
+import madhouse.bot.engine.domain.parseUtc
 import madhouse.bot.engine.domain.sleepMs
 import madhouse.bot.engine.network.BROWSER_UA
 import madhouse.bot.engine.network.GAME_BASE
@@ -49,8 +51,6 @@ class BattleHub(
     private val calls = mutableMapOf<String, Pair<String, String?>>()
     private var seq = 0
     private var closed = false
-    private var sendHeartbeat = true
-    private var heartbeatNoted = false
     private val bossNames = mutableMapOf<Int, String>()
 
     fun name(id: Int, value: String) {
@@ -205,7 +205,6 @@ class BattleHub(
                 }
                 logBattle(if (first) "Канал боя подключён" else "Канал боя переподключился")
                 sendJoins()
-                invoke("Heartbeat", JSONArray(), null)
             }
 
             6 -> webSocket.send("""{"type":6}$RS""")
@@ -224,14 +223,6 @@ class BattleHub(
         val (target, key) = synchronized(lock) { calls.remove(id) } ?: return
         val error = message.optString("error")
         if (error.isBlank()) return
-        if (target == "Heartbeat") {
-            if ("does not exist" in error.lowercase()) sendHeartbeat = false
-            else if (!heartbeatNoted) {
-                heartbeatNoted = true
-                logBattle("heartbeat канала боя: $error")
-            }
-            return
-        }
         if (target == "JoinBossBattle" && key != null && "boss_room_forbidden" in error) {
             synchronized(lock) {
                 blocked.add(key)
@@ -240,6 +231,17 @@ class BattleHub(
             return
         }
         logBattle("канал боя отклонил $target: $error")
+    }
+
+    private fun JSONObject.optLongId(key: String): Long? {
+        if (!has(key) || isNull(key)) return null
+        return when (val raw = opt(key)) {
+            is Int -> raw.toLong()
+            is Long -> raw
+            is Double -> raw.toLong()
+            is String -> raw.toLongOrNull()
+            else -> null
+        }
     }
 
     private fun onEvent(event: JSONObject) {
@@ -266,6 +268,7 @@ class BattleHub(
     }
 
     private fun note(payload: JSONObject) {
+        ServerClock.note(parseUtc(payload.optString("serverTimeUtc")))
         val bossId = payload.n("bossId")
         val name = bossId?.let { bossNames[it] }
         val title = name ?: bossId?.let { "босс #$it" }
@@ -275,7 +278,8 @@ class BattleHub(
             payload.n("bossMaxHealth"),
             payload.optBattleRoster(),
             selfHealth = payload.n("playerHealth"),
-            selfDamage = payload.n("myDamage") ?: payload.n("playerDamage"),
+            leaderboard = payload.optBattleLeaderboard(),
+            leaderPlayerId = payload.optLongId("leaderPlayerId"),
         )
     }
 }

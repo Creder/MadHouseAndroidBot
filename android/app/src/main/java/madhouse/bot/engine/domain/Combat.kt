@@ -3,6 +3,7 @@ package madhouse.bot.engine.domain
 import madhouse.bot.data.Settings
 import madhouse.bot.data.medkitCurrencyLabel
 import madhouse.bot.data.normalizeMedkitCurrency
+import madhouse.bot.data.optBattleLeaderboard
 import madhouse.bot.data.optBattleRoster
 import madhouse.bot.engine.network.ApiError
 import madhouse.bot.engine.network.GameApi
@@ -12,6 +13,7 @@ import madhouse.bot.engine.network.obj
 import madhouse.bot.engine.network.op
 import madhouse.bot.engine.EngineRuntime
 import madhouse.bot.engine.realtime.BattleHub
+import madhouse.bot.engine.realtime.ServerClock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -43,6 +45,7 @@ fun fight(
     medkits: Medkits,
     settings: () -> Settings,
     stopped: () -> Boolean,
+    seed: JSONObject? = null,
 ): String {
     val label = db.name(bossId)
     hub.name(bossId, label)
@@ -65,13 +68,15 @@ fun fight(
             delayMax,
             medkits,
             settings,
-            stopped
+            stopped,
+            seed,
         )
         val seconds = (System.currentTimeMillis() - started) / 1000
         return "$outcome, длился ${seconds / 60}м ${seconds % 60}с, $label"
     } finally {
         hub.leave(battleId)
         EngineRuntime.battlePanel.clear()
+        ServerClock.clear()
     }
 }
 
@@ -83,8 +88,11 @@ private fun postBattle(name: String, battle: JSONObject?, elapsed: String?, play
         battle?.optBattleRoster(),
         elapsed,
         battle?.n("playerHealth"),
-        battle?.n("myDamage") ?: battle?.n("playerDamage"),
+        battle?.n("myDamage"),
         playerId,
+        battle?.optBattleLeaderboard(),
+        battle?.optLong("leaderPlayerId")?.takeIf { it != 0L }
+            ?: battle?.n("leaderPlayerId")?.toLong(),
     )
 }
 
@@ -102,21 +110,25 @@ private fun fightLoop(
     medkits: Medkits,
     settings: () -> Settings,
     stopped: () -> Boolean,
+    seed: JSONObject?,
 ): String {
     var toldStop = false
     var gateAt = 0L
-    var battle: JSONObject? = null
-    var receivedAt = 0L
+    var battle: JSONObject? = seed
+    var receivedAt = if (seed != null) System.currentTimeMillis() else 0L
+    if (seed != null) markBattleClock(seed, receivedAt)
     while (true) {
         if (stopped()) throw Stopped()
         val snap = settings()
         if (battle == null) {
             battle = api.obj("GET", "/api/bosses/battles/$battleId")
             receivedAt = System.currentTimeMillis()
+            markBattleClock(battle, receivedAt)
         }
         val current = battle ?: continue
         postBattle(label, current, null, playerId)
-        if (current.optString("status") != "active") {
+        val status = current.optString("status")
+        if (status.isNotBlank() && status != "active") {
             return finish(
                 api,
                 db,
@@ -124,7 +136,7 @@ private fun fightLoop(
                 battleId,
                 bossId,
                 label,
-                current.optString("status"),
+                status,
                 current,
                 stopped
             )
@@ -194,8 +206,11 @@ private fun fightLoop(
                 )
             }
             logBattle("удар не прошёл: $err")
-            result.obj("battle")?.let { battle = it }
-            receivedAt = System.currentTimeMillis()
+            result.obj("battle")?.let {
+                battle = it
+                receivedAt = System.currentTimeMillis()
+                markBattleClock(it, receivedAt)
+            }
             continue
         }
         val hit = result.optJSONArray("hits")?.optJSONObject(0)
@@ -205,6 +220,7 @@ private fun fightLoop(
         val done = result.obj("battle") ?: JSONObject()
         battle = done
         receivedAt = System.currentTimeMillis()
+        markBattleClock(done, receivedAt)
         postBattle(label, done, null, playerId)
         val mode = if (invite == "none") "none" else invite
         if (mode != "none" && done.optString("status").let { it.isBlank() || it == "active" }) {
@@ -236,6 +252,21 @@ private fun fightLoop(
     }
 }
 
+private fun finishFromSettled(
+    api: GameApi,
+    db: DropDb,
+    hub: BattleHub,
+    battleId: String,
+    bossId: Int,
+    label: String,
+    stopped: () -> Boolean,
+): String? {
+    val settled = hub.rewardPayload(battleId) ?: return null
+    val status = settled.optString("status")
+    if (status.isBlank() || status.equals("active", true)) return null
+    return finish(api, db, hub, battleId, bossId, label, status, settled, stopped)
+}
+
 private fun finishFromGet(
     api: GameApi,
     db: DropDb,
@@ -246,6 +277,7 @@ private fun finishFromGet(
     fallback: String,
     stopped: () -> Boolean,
 ): String {
+    finishFromSettled(api, db, hub, battleId, bossId, label, stopped)?.let { return it }
     return try {
         val done = api.obj("GET", "/api/bosses/battles/$battleId")
         if (done.optString("status") == "active") fallback
@@ -253,6 +285,26 @@ private fun finishFromGet(
     } catch (_: ApiError) {
         fallback
     }
+}
+
+private fun hasStashIngredient(drops: JSONArray): Boolean {
+    for (index in 0 until drops.length()) {
+        if (drops.optJSONObject(index)?.optString("type") == "stash_ingredient") return true
+    }
+    return false
+}
+
+private fun grantedDropLabels(drops: JSONArray): List<String> {
+    val labels = mutableListOf<String>()
+    for (index in 0 until drops.length()) {
+        val drop = drops.optJSONObject(index) ?: continue
+        if (drop.has("granted") && !drop.optBoolean("granted")) continue
+        val name = drop.optString("name").trim()
+        if (name.isBlank()) continue
+        val amount = drop.n("amount") ?: 1
+        labels.add(if (amount > 1) "$name ×$amount" else name)
+    }
+    return labels
 }
 
 private fun finish(
@@ -268,11 +320,18 @@ private fun finish(
 ): String {
     val settled = awaitSettled(hub, battleId, stopped)
     if (settled != null) EngineRuntime.player.noteFight(settled)
-    val reward = battle.optJSONObject("reward") ?: settled?.optJSONObject("reward")
+    val reward = settled?.optJSONObject("reward") ?: battle.optJSONObject("reward")
     val drops = reward?.optJSONArray("drops")
     val health = battle.n("bossHealth") ?: settled?.n("bossHealth")
     if (status.equals("won", true) || (health != null && health <= 0)) db.recordKill(bossId)
     val noted = if (drops != null) db.applyReward(bossId, drops) else emptyList()
+    if (drops != null && hasStashIngredient(drops)) {
+        try {
+            db.syncStash(api)
+        } catch (error: Exception) {
+            logBattle("Заначки не обновил: ${error.message ?: error.javaClass.simpleName}")
+        }
+    }
     if (noted.isNotEmpty()) {
         logBattle("В базе отмечено: ${noted.joinToString(", ")}")
         noteSessionDrops(label, noted)
@@ -287,7 +346,13 @@ private fun finish(
     addGain("gold", "монеты")
     addGain("pills", "пилюли")
     addGain("dollar", "баксы")
-    if (noted.isNotEmpty()) bits.add(noted.joinToString(", "))
+    val loot = drops?.let { grantedDropLabels(it) }.orEmpty()
+    if (loot.isNotEmpty()) bits.add(loot.joinToString(", "))
+    else if (noted.isNotEmpty()) bits.add(noted.joinToString(", "))
+    else {
+        val reason = settled?.optString("rewardReason").orEmpty()
+        if (reason.isNotBlank()) bits.add(reason)
+    }
     val detail = if (bits.isEmpty()) status else "$status, ${bits.joinToString(", ")}"
     logMain("Босс $label: бой закончен ($detail)")
     return "бой закончен: $detail"
@@ -331,11 +396,15 @@ private fun hold(
             }
             val event = hub.waitEvent(battleId, 0.5)
             if (event != null) {
-                repeat(3) {
-                    val found = finishFromGet(api, db, hub, battleId, bossId, label, "", stopped)
-                    if (found.contains("бой закончен")) return found
-                    sleepMs(2000, stopped)
+                val settled = hub.rewardPayload(battleId) ?: awaitSettled(hub, battleId, stopped)
+                if (settled != null) {
+                    val status = settled.optString("status").ifBlank { "won" }
+                    return finish(
+                        api, db, hub, battleId, bossId, label, status, settled, stopped
+                    )
                 }
+                val found = finishFromGet(api, db, hub, battleId, bossId, label, "", stopped)
+                if (found.contains("бой закончен")) return found
             }
             if (System.currentTimeMillis() < askAt) continue
             logBattle("Спрашиваю результат боя")
@@ -349,9 +418,10 @@ private fun hold(
 }
 
 private fun inBattle(battle: JSONObject, playerId: Int): Boolean {
-    if (battle.optString("status") != "active") return false
-    val people = battle.optJSONArray("participants")
-        ?: return battle.has("playerHealth") || battle.has("myDamage")
+    val status = battle.optString("status")
+    if (status.isNotBlank() && status != "active") return false
+    val people = battle.optJSONArray("participants") ?: return true
+    if (people.length() == 0) return true
     for (i in 0 until people.length()) {
         if (people.optJSONObject(i)?.optInt("playerId") == playerId) return true
     }
@@ -360,18 +430,14 @@ private fun inBattle(battle: JSONObject, playerId: Int): Boolean {
 
 /**
  * Сколько мс ещё нельзя бить.
- * Берём кулдаун оружия: cooldownUntilUtc минус serverTimeUtc из того же ответа.
- * Это 2 с или 4 с — как поставил удар, без опоры на часы телефона.
+ * Кулдаун — cooldownUntilUtc минус текущие серверные часы (хаб serverTimeUtc
+ * и HTTP-снимки боя), не минус часы телефона.
  * retryAfterMilliseconds только если сервер не прислал сам кулдаун.
  */
 private fun retryWaitMs(battle: JSONObject, receivedAt: Long): Long {
     val now = System.currentTimeMillis()
     val until = cooldownUntil(battle)
-    val server = parseUtc(battle.optString("serverTimeUtc"))
-    if (until != null && server != null) {
-        return (receivedAt + (until - server) - now).coerceAtLeast(0)
-    }
-    if (until != null) return (until - now).coerceAtLeast(0)
+    if (until != null) return (until - ServerClock.now(now)).coerceAtLeast(0)
     if (battle.has("retryAfterMilliseconds") && !battle.isNull("retryAfterMilliseconds")) {
         return (receivedAt + battle.optLong("retryAfterMilliseconds", 0L) - now).coerceAtLeast(0)
     }
@@ -379,15 +445,24 @@ private fun retryWaitMs(battle: JSONObject, receivedAt: Long): Long {
 }
 
 private fun waitAttack(battle: JSONObject, receivedAt: Long, stopped: () -> Boolean) {
-    val wait = retryWaitMs(battle, receivedAt)
-    if (wait > 0) sleepMs(wait, stopped)
+    while (true) {
+        val wait = retryWaitMs(battle, receivedAt)
+        if (wait <= 0) return
+        sleepMs(wait.coerceAtMost(200), stopped)
+    }
 }
 
 private fun cooldownUntil(battle: JSONObject): Long? =
     parseUtc(battle.optString("cooldownUntilUtc")) ?: parseUtc(battle.obj("cooldown")?.optString("untilUtc"))
 
 private fun waitCooldown(battle: JSONObject, stopped: () -> Boolean) {
-    waitAttack(battle, System.currentTimeMillis(), stopped)
+    val receivedAt = System.currentTimeMillis()
+    markBattleClock(battle, receivedAt)
+    waitAttack(battle, receivedAt, stopped)
+}
+
+private fun markBattleClock(battle: JSONObject?, receivedAt: Long) {
+    ServerClock.note(parseUtc(battle?.optString("serverTimeUtc")), receivedAt)
 }
 
 private fun drinkOnce(

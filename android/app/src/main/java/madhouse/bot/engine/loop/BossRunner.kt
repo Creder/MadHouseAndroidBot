@@ -50,6 +50,15 @@ class BossRunner(private val context: Context) {
     var stop = false
     private val stopped = { stop }
     private val skippedInvites = mutableSetOf<String>()
+    private var settingsCache: Settings? = null
+    private var settingsStamp = 0L
+    private var settingsSize = -1L
+
+    private data class ActiveFight(
+        val battleId: String,
+        val bossId: Int,
+        val seed: JSONObject? = null,
+    )
 
     fun run(token: String) {
         val files = context.filesDir
@@ -62,7 +71,7 @@ class BossRunner(private val context: Context) {
         var playerId = 0
         var booted = false
         var cursor = 0
-        var current: Pair<String, Int>? = null
+        var current: ActiveFight? = null
         var announced: Int? = null
         var waitFrom = 0L
         var priority = false
@@ -91,6 +100,11 @@ class BossRunner(private val context: Context) {
                             } #$playerId"
                         )
                         pullStatistics(api, db)
+                        try {
+                            db.syncStash(api)
+                        } catch (error: Exception) {
+                            logMain("Заначки не обновил: ${error.message ?: error.javaClass.simpleName}")
+                        }
                         booted = true
                     }
                     val settings = loadSettings()
@@ -270,7 +284,7 @@ class BossRunner(private val context: Context) {
                                 accepted.obj("invitation")?.optString("battleId").orEmpty()
                                     .ifBlank { invite.optString("battleId") }
                             if (battleId.isBlank()) continue
-                            current = battleId to bossId
+                            current = ActiveFight(battleId, bossId, seedFromAccept(accepted, invite))
                         } else {
                             announced = null
                             val card = api.obj("GET", "/api/bosses/$bossId")
@@ -287,7 +301,7 @@ class BossRunner(private val context: Context) {
                                     playerId
                                 )
                             ) {
-                                current = active.optString("battleId") to bossId
+                                current = ActiveFight(active.optString("battleId"), bossId, active)
                                 logBattle("Уже в бою с боссом ${db.name(bossId)}")
                                 setEngineActivity("Бой · ${db.name(bossId)}")
                             } else if (card.obj("state")?.opt("canStartFight") == false) {
@@ -318,11 +332,13 @@ class BossRunner(private val context: Context) {
                                     logBattle("сервер не вернул бой")
                                     continue
                                 }
-                                current = battleId to bossId
+                                current = ActiveFight(battleId, bossId, battle)
                             }
                         }
                     }
-                    val (battleId, bossId) = current
+                    val fightNow = current ?: continue
+                    val battleId = fightNow.battleId
+                    val bossId = fightNow.bossId
                     val flags = order.firstOrNull { it.second == bossId }?.third
                     val invite = if (priority) {
                         if (settings.acceptFromInvite) "all" else "none"
@@ -343,6 +359,7 @@ class BossRunner(private val context: Context) {
                         medkits,
                         ::loadSettings,
                         stopped,
+                        fightNow.seed,
                     )
                     logBattle(outcome)
                     pullBoss(api, db, bossId)
@@ -490,7 +507,18 @@ class BossRunner(private val context: Context) {
 
     private fun renew(): String = BotEngine.renewToken(context)
 
-    private fun loadSettings(): Settings = BotConfig.loadOrEmpty(context.filesDir).engineSettings()
+    private fun loadSettings(): Settings {
+        val file = File(context.filesDir, BotConfig.FILE_NAME)
+        val stamp = file.lastModified()
+        val size = if (file.isFile) file.length() else -1L
+        val cached = settingsCache
+        if (cached != null && stamp == settingsStamp && size == settingsSize) return cached
+        val next = BotConfig.loadOrEmpty(context.filesDir).engineSettings()
+        settingsCache = next
+        settingsStamp = stamp
+        settingsSize = size
+        return next
+    }
 
     private fun leaveQueue(name: String, reason: String) {
         val file = File(context.filesDir, BotConfig.FILE_NAME)
@@ -531,12 +559,10 @@ class BossRunner(private val context: Context) {
         }
     }
 
-    private fun takePriority(api: GameApi, db: DropDb, settings: Settings): Pair<String, Int>? {
+    private fun takePriority(api: GameApi, db: DropDb, settings: Settings): ActiveFight? {
         val wanted = settings.acceptFrom.map { it.lowercase() }.toSet()
         if (wanted.isEmpty()) return null
-        val payload =
-            api.obj("GET", "/api/bosses/invitations", query = "direction=incoming&status=pending")
-        val items = payload.optJSONArray("items") ?: return null
+        val items = pendingInvites(api) ?: return null
         for (i in 0 until items.length()) {
             val invite = items.optJSONObject(i) ?: continue
             val peer = invite.optString("peerUsername").lowercase()
@@ -572,15 +598,13 @@ class BossRunner(private val context: Context) {
             if (battleId.isBlank()) return null
             logBattle("Приоритет: принимаю приглашение на босса ${db.name(bossId)} от $peer")
             setEngineActivity("Бой · ${db.name(bossId)}")
-            return battleId to bossId
+            return ActiveFight(battleId, bossId, seedFromAccept(accepted, invite))
         }
         return null
     }
 
     private fun inviteFor(api: GameApi, bossId: Int): JSONObject? {
-        val payload =
-            api.obj("GET", "/api/bosses/invitations", query = "direction=incoming&status=pending")
-        val items = payload.optJSONArray("items") ?: return null
+        val items = pendingInvites(api) ?: return null
         for (i in 0 until items.length()) {
             val invite = items.optJSONObject(i) ?: continue
             val inviteId = invite.optString("invitationId")
@@ -589,6 +613,29 @@ class BossRunner(private val context: Context) {
         }
         return null
     }
+
+    private fun pendingInvites(api: GameApi): JSONArray? {
+        val payload =
+            api.obj("GET", "/api/bosses/invitations", query = "direction=incoming&status=pending")
+        val items = payload.optJSONArray("items") ?: return null
+        forgetGoneInvites(items)
+        return items
+    }
+
+    private fun forgetGoneInvites(items: JSONArray) {
+        if (skippedInvites.isEmpty()) return
+        val live = HashSet<String>()
+        for (i in 0 until items.length()) {
+            val id = items.optJSONObject(i)?.optString("invitationId").orEmpty()
+            if (id.isNotBlank()) live.add(id)
+        }
+        skippedInvites.retainAll(live)
+    }
+
+    private fun seedFromAccept(accepted: JSONObject, invite: JSONObject): JSONObject? =
+        accepted.obj("battle")
+            ?: accepted.obj("invitation")?.obj("battle")
+            ?: invite.obj("battle")
 
     private fun skipFullRoom(inviteId: String, bossName: String, hasOthers: Boolean) {
         if (inviteId.isNotBlank()) skippedInvites.add(inviteId)
@@ -629,7 +676,7 @@ class BossRunner(private val context: Context) {
         order: List<Triple<String, Int, BossPick>>,
         playerId: Int,
         stopped: () -> Boolean,
-    ): Pair<String, Int>? {
+    ): ActiveFight? {
         for ((_, bossId, _) in order) {
             if (stopped()) return null
             try {
@@ -642,7 +689,7 @@ class BossRunner(private val context: Context) {
                 db.syncFromCard(card)
                 logBattle("Возобновляю бой с ${db.name(bossId)} (подключение к каналу)")
                 setEngineActivity("Бой · ${db.name(bossId)}")
-                return battleId to bossId
+                return ActiveFight(battleId, bossId, active)
             } catch (_: Exception) {
                 continue
             }
