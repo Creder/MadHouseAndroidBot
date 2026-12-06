@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import madhouse.bot.data.BossRow
 import madhouse.bot.data.GlobalSettings
 import madhouse.bot.data.approachLabels
+import madhouse.bot.data.medkitCurrencyChoices
+import madhouse.bot.data.normalizeMedkitCurrency
 import madhouse.bot.data.inviteLabels
 import madhouse.bot.data.killsLine
 import madhouse.bot.data.parseUsernames
@@ -94,10 +96,16 @@ fun GlobalSettingsSheet(
     var buyMedkits by remember { mutableStateOf(settings.buyMedkits) }
     var buyQty by remember { mutableStateOf(settings.buyQuantity.toString()) }
     var medkitType by remember { mutableStateOf(settings.medkitType) }
+    var medkitCurrency by remember { mutableStateOf(normalizeMedkitCurrency(settings.medkitCurrency)) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(modifier = Modifier.padding(20.dp)) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(20.dp),
+        ) {
             Text("Ожидание приглашения, сек", fontWeight = FontWeight.SemiBold)
             TextFieldLike(inviteWait) { inviteWait = it }
             Text("Принимать приглашения от (через запятую)")
@@ -112,6 +120,11 @@ fun GlobalSettingsSheet(
                 listOf("heal_10" to "10%", "heal_full" to "100%"),
                 medkitType,
             ) { medkitType = it }
+            if (buyMedkits) {
+                ChoiceRow("Валюта докупки", medkitCurrencyChoices, medkitCurrency) {
+                    medkitCurrency = it
+                }
+            }
             Button(
                 onClick = {
                     onSave(
@@ -123,6 +136,7 @@ fun GlobalSettingsSheet(
                             buyMedkits = buyMedkits,
                             buyQuantity = buyQty.toIntOrNull() ?: settings.buyQuantity,
                             medkitType = medkitType,
+                            medkitCurrency = normalizeMedkitCurrency(medkitCurrency),
                             befriend = settings.befriend,
                         ),
                     )

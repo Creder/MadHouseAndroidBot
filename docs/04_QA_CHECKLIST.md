@@ -17,7 +17,7 @@
 
 - [ ] Очередь по `bosses[]`, solo и invites
 - [ ] `invite_wait_seconds`, `accept_from`, `accept_from_invite`
-- [ ] Медкиты: use / prevent_death / buy / тип heal_10 vs heal_full
+- [ ] Медкиты: use / prevent_death / buy / тип heal_10 vs heal_full / валюта gold vs pills
 - [ ] Бой без медкитов до settle (`boss.room.settled` / неактивный `boss.room.state`)
 - [ ] Режимы `stop` на строке босса
 - [ ] Изменение глобальных настроек при работающем сервисе

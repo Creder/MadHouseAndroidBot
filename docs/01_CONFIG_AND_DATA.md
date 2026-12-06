@@ -37,6 +37,7 @@
 | `use`, `buy`, `prevent_death` | `yes` |
 | `buy_quantity` | 100 |
 | `type` | `heal_10` или `heal_full` |
+| `buy_currency` | `gold` (по умолчанию) или `pills` — валюта докупки аптечек |
 
 ### Сторонние циклы (в `BossRunner` / `Sides.kt`)
 

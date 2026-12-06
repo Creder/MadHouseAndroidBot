@@ -1,6 +1,8 @@
 package madhouse.bot.engine.domain
 
 import madhouse.bot.data.Settings
+import madhouse.bot.data.medkitCurrencyLabel
+import madhouse.bot.data.normalizeMedkitCurrency
 import madhouse.bot.data.optBattleRoster
 import madhouse.bot.engine.network.ApiError
 import madhouse.bot.engine.network.GameApi
@@ -416,11 +418,12 @@ private fun drinkOnce(
             return false
         }
         val amount = snap.buyQuantity.coerceIn(1, 100)
-        logBattle("Аптечки закончились, покупаю $amount за золото")
+        val currency = normalizeMedkitCurrency(snap.medkitCurrency)
+        logBattle("Аптечки закончились, покупаю $amount за ${medkitCurrencyLabel(currency)}")
         val bought = api.obj(
             "POST",
             "/api/me/bag/combat-items/buy",
-            JSONObject().put("type", medkits.type).put("currency", "gold").put("quantity", amount)
+            JSONObject().put("type", medkits.type).put("currency", currency).put("quantity", amount)
                 .put("operationId", op()),
         )
         if (bought.opt("success") == false) {

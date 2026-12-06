@@ -119,8 +119,20 @@ data class GlobalSettings(
     val buyMedkits: Boolean = true,
     val buyQuantity: Int = 100,
     val medkitType: String = "heal_10",
+    val medkitCurrency: String = "gold",
     val befriend: Boolean = true,
 )
+
+val medkitCurrencyChoices = listOf(
+    "gold" to "Золото",
+    "pills" to "Пилюли",
+)
+
+fun normalizeMedkitCurrency(raw: String?): String =
+    if (raw?.trim().equals("pills", ignoreCase = true) == true) "pills" else "gold"
+
+fun medkitCurrencyLabel(raw: String?): String =
+    if (normalizeMedkitCurrency(raw) == "pills") "пилюли" else "золото"
 
 data class BattleParticipant(
     val name: String,

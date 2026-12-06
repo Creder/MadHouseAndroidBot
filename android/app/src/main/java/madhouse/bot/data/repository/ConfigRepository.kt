@@ -5,6 +5,7 @@ import madhouse.bot.data.DiceSettings
 import madhouse.bot.data.GlobalSettings
 import madhouse.bot.data.JsonConfig
 import madhouse.bot.data.JsonFiles
+import madhouse.bot.data.normalizeMedkitCurrency
 import madhouse.bot.data.PokerSettings
 import madhouse.bot.data.PvpSettings
 import madhouse.bot.data.StatUpgradeSettings
@@ -62,7 +63,8 @@ class ConfigRepository(filesDir: File) {
                     .put("use", JsonConfig.yesNo(settings.useMedkits))
                     .put("buy", JsonConfig.yesNo(settings.buyMedkits))
                     .put("buy_quantity", settings.buyQuantity)
-                    .put("type", settings.medkitType),
+                    .put("type", settings.medkitType)
+                    .put("buy_currency", normalizeMedkitCurrency(settings.medkitCurrency)),
             )
             root.put("befriend", JsonConfig.yesNo(settings.befriend))
         }

@@ -325,7 +325,8 @@ class BossRunner(private val context: Context) {
                         runPvpAfterBoss(
                             api,
                             settingsNow.pvp,
-                            stopped
+                            stopped,
+                            settingsNow.medkitCurrency,
                         )
                     }
                     current = null

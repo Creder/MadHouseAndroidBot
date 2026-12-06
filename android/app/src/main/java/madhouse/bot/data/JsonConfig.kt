@@ -58,6 +58,7 @@ object JsonConfig {
             buyMedkits = yesFlag(med.opt("buy"), default = true),
             buyQuantity = med.optInt("buy_quantity", 100),
             medkitType = med.optString("type", "heal_10").ifBlank { "heal_10" },
+            medkitCurrency = normalizeMedkitCurrency(med.optString("buy_currency")),
             workIds = intList(root.optJSONArray("work_ids")),
             weapons = intList(root.optJSONArray("upgrade_weapons")),
             pets = intList(root.optJSONArray("upgrade_pets")),
@@ -87,6 +88,7 @@ object JsonConfig {
                 "heal_full" -> "heal_full"
                 else -> "heal_10"
             },
+            medkitCurrency = normalizeMedkitCurrency(medkits?.optString("buy_currency")),
             befriend = yesFlag(root.opt("befriend"), default = true),
         )
     }

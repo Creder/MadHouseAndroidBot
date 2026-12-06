@@ -11,6 +11,8 @@ import madhouse.bot.engine.network.Stopped
 import madhouse.bot.engine.network.GameApi
 
 import madhouse.bot.data.PvpSettings
+import madhouse.bot.data.medkitCurrencyLabel
+import madhouse.bot.data.normalizeMedkitCurrency
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -54,6 +56,7 @@ fun runPvpAfterBoss(
     api: GameApi,
     settings: PvpSettings,
     stopped: () -> Boolean,
+    medkitCurrency: String = "gold",
 ) {
     if (!settings.enabled) return
     setEngineActivity("PVP")
@@ -73,7 +76,7 @@ fun runPvpAfterBoss(
     }
     val energyLeft = hub.optJSONObject("energy")?.optInt("current", 0) ?: 0
     if (energyLeft <= 0) return
-    runPvpBattles(api, hub, settings, stopped)
+    runPvpBattles(api, hub, settings, stopped, medkitCurrency)
 }
 
 private fun runPvpBattles(
@@ -81,6 +84,7 @@ private fun runPvpBattles(
     hub: JSONObject,
     settings: PvpSettings,
     stopped: () -> Boolean,
+    medkitCurrency: String,
 ) {
     var hub = hub
     publishCombatHub(hub)
@@ -131,7 +135,7 @@ private fun runPvpBattles(
         val battleId = started.optJSONObject("battle")?.optString("battleId").orEmpty()
         if (battleId.isBlank()) return
         logPvp("PVP: бой с $name")
-        val outcome = pvpFightLoop(api, battleId, settings, medkits, stopped)
+        val outcome = pvpFightLoop(api, battleId, settings, medkits, stopped, medkitCurrency)
         logPvp("PVP: $outcome")
         hub = try {
             api.obj("GET", "/api/combat")
@@ -276,6 +280,7 @@ private fun pvpFightLoop(
     settings: PvpSettings,
     medkits: Medkits,
     stopped: () -> Boolean,
+    medkitCurrency: String,
 ): String {
     while (true) {
         if (stopped()) throw Stopped()
@@ -295,7 +300,7 @@ private fun pvpFightLoop(
             return "поражение (0 HP)"
         }
         waitPvpCooldown(battle, stopped)
-        maybeHealPvp(api, battleId, battle, settings, medkits, stopped)
+        maybeHealPvp(api, battleId, battle, settings, medkits, stopped, medkitCurrency)
         val attack = try {
             api.obj(
                 "POST",
@@ -341,6 +346,7 @@ private fun maybeHealPvp(
     settings: PvpSettings,
     medkits: Medkits,
     stopped: () -> Boolean,
+    medkitCurrency: String,
 ) {
     val playerHp = battle.optInt("playerHealth", 0)
     if (playerHp <= 0) return
@@ -349,7 +355,7 @@ private fun maybeHealPvp(
     val critHit = if (critChance > 0.0) opponentMaxHit(opponent, crit = true) else return
     if (playerHp.toLong() > critHit) return
     logPvp("PVP: возможен крит $critHit при $playerHp HP, пью heal_full")
-    usePvpMedkit(api, battleId, settings, medkits, stopped)
+    usePvpMedkit(api, battleId, settings, medkits, stopped, medkitCurrency)
 }
 
 private fun usePvpMedkit(
@@ -358,6 +364,7 @@ private fun usePvpMedkit(
     settings: PvpSettings,
     medkits: Medkits,
     stopped: () -> Boolean,
+    medkitCurrency: String,
 ) {
     if (medkits.left == null) {
         val combat = try {
@@ -378,13 +385,15 @@ private fun usePvpMedkit(
             logPvp("PVP: нет heal_full")
             return
         }
+        val currency = normalizeMedkitCurrency(medkitCurrency)
+        logPvp("PVP: нет heal_full, покупаю за ${medkitCurrencyLabel(currency)}")
         val bought = try {
             api.obj(
                 "POST",
                 "/api/me/bag/combat-items/buy",
                 JSONObject()
                     .put("type", medkits.type)
-                    .put("currency", "gold")
+                    .put("currency", currency)
                     .put("quantity", 1)
                     .put("operationId", op()),
             )
