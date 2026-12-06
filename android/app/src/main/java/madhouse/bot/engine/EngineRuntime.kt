@@ -37,6 +37,7 @@ object EngineRuntime {
     val battlePanel = BattlePanelState()
 
     fun onEngineStarting() {
+        bridge.clearHaltAlert()
         bridge.clearSessionDrops()
         bridge.postActivity("Запуск…")
     }
@@ -56,6 +57,9 @@ object EngineRuntime {
         private val _dropsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         private val _activity = MutableStateFlow("Стоит")
         private val uniqueDropListeners = CopyOnWriteArrayList<(String) -> Unit>()
+        private val alertListeners = CopyOnWriteArrayList<(String, String) -> Unit>()
+        @Volatile
+        private var haltAlerted = false
 
         var formatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
@@ -111,10 +115,36 @@ object EngineRuntime {
             uniqueDropListeners.remove(listener)
         }
 
+        fun addAlertListener(listener: (String, String) -> Unit) {
+            alertListeners.addIfAbsent(listener)
+        }
+
+        fun removeAlertListener(listener: (String, String) -> Unit) {
+            alertListeners.remove(listener)
+        }
+
         fun postUniqueDropAlert(line: String) {
             if (line.isBlank()) return
             val notify = { uniqueDropListeners.forEach { it(line) } }
             if (Looper.myLooper() == Looper.getMainLooper()) notify() else main.post(notify)
+        }
+
+        fun postAlert(title: String, text: String) {
+            val heading = title.trim()
+            val body = text.trim()
+            if (heading.isBlank()) return
+            val notify = { alertListeners.forEach { it(heading, body) } }
+            if (Looper.myLooper() == Looper.getMainLooper()) notify() else main.post(notify)
+        }
+
+        fun postHaltAlert(reason: String) {
+            if (haltAlerted) return
+            haltAlerted = true
+            postAlert("Бот встал", reason.trim().ifBlank { "Цикл боссов завершён" })
+        }
+
+        fun clearHaltAlert() {
+            haltAlerted = false
         }
 
         fun clearSessionDrops() {

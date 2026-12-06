@@ -12,8 +12,14 @@ import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import madhouse.bot.MainActivity
 import madhouse.bot.R
 import madhouse.bot.engine.BotEngine
@@ -26,7 +32,13 @@ import madhouse.bot.engine.EngineRuntime
 class BotService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var dropNoteSeq = 0
+    private var held = false
+    private var lastNoteKey: String? = null
+    private val jobs = SupervisorJob()
+    private val scope = CoroutineScope(jobs + Dispatchers.Main.immediate)
+    private var statusWatch: Job? = null
     private val uniqueDropListener: (String) -> Unit = { line -> notifyUniqueDrop(line) }
+    private val statusAlertListener: (String, String) -> Unit = { title, text -> notifyStatus(title, text) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -56,42 +68,66 @@ class BotService : Service() {
     }
 
     override fun onDestroy() {
+        statusWatch?.cancel()
         EngineRuntime.bridge.removeUniqueDropListener(uniqueDropListener)
+        EngineRuntime.bridge.removeAlertListener(statusAlertListener)
         BotEngine.stop(this)
         releaseWakeLock()
         _running.value = false
+        jobs.cancel()
         super.onDestroy()
     }
 
     private fun startHeld() {
         try {
             createChannel()
+            createFightChannel()
             createDropChannel()
-            startForeground(
-                NOTIFICATION_ID,
-                notification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-            )
+            createStatusChannel()
+            pushHeldNotification(statusLine())
             EngineRuntime.bridge.addUniqueDropListener(uniqueDropListener)
+            EngineRuntime.bridge.addAlertListener(statusAlertListener)
+            watchStatus()
+            if (held) return
+            held = true
             acquireWakeLock()
             _running.value = true
             EngineRuntime.bridge.postLog("Main", "Фоновая служба активна, запускаю движок…")
             Thread({ BotEngine.start(applicationContext) }, "madhouse-service-start").start()
         } catch (error: Throwable) {
             EngineRuntime.bridge.removeUniqueDropListener(uniqueDropListener)
+            EngineRuntime.bridge.removeAlertListener(statusAlertListener)
+            statusWatch?.cancel()
             EngineRuntime.bridge.postLog("Main", "Служба не поднялась: ${error.message ?: error.javaClass.simpleName}")
             _running.value = false
+            held = false
             stopSelf()
         }
     }
 
     private fun stopHeld() {
+        held = false
+        lastNoteKey = null
+        statusWatch?.cancel()
+        statusWatch = null
         EngineRuntime.bridge.removeUniqueDropListener(uniqueDropListener)
+        EngineRuntime.bridge.removeAlertListener(statusAlertListener)
         BotEngine.stop(this)
         releaseWakeLock()
         _running.value = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun watchStatus() {
+        if (statusWatch?.isActive == true) return
+        statusWatch = scope.launch {
+            combine(
+                EngineRuntime.bridge.activity,
+                EngineRuntime.bridge.engineRunning,
+            ) { activity, engineRunning -> statusLine(engineRunning, activity) }
+                .collect { line -> pushHeldNotification(line) }
+        }
     }
 
     @SuppressLint("WakelockTimeout")
@@ -110,35 +146,72 @@ class BotService : Service() {
         wakeLock = null
     }
 
-    private fun notification(): Notification {
-        val stop = PendingIntent.getService(
-            this,
-            1,
-            Intent(this, BotService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    private fun pushHeldNotification(line: String) {
+        if (line == lastNoteKey) return
+        lastNoteKey = line
+        startForeground(
+            NOTIFICATION_ID,
+            notification(line),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+    }
+
+    private fun notification(line: String): Notification {
+        return NotificationCompat.Builder(this, FIGHT_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_bot)
-            .setContentTitle(getString(R.string.notification_title))
-            .setContentText(getString(R.string.notification_text))
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(line)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setCategory(Notification.CATEGORY_SERVICE)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_STATUS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(0, getString(R.string.notification_stop), stop)
+            .setContentIntent(openAppIntent())
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
+    }
+
+    private fun statusLine(
+        engineRunning: Boolean = EngineRuntime.bridge.engineRunning.value,
+        activity: String = EngineRuntime.bridge.activity.value,
+    ): String {
+        val detail = activity.trim()
+        return when {
+            engineRunning && detail.isNotBlank() && detail != "Стоит" -> detail
+            engineRunning -> "Работает"
+            else -> "Служба включена"
+        }
+    }
+
+    private fun notifyStatus(title: String, text: String) {
+        if (title.isBlank()) return
+        createStatusChannel()
+        val body = text.ifBlank { title }
+        val note = NotificationCompat.Builder(this, STATUS_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_bot)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(openAppIntent())
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        val id = if (title == getString(R.string.notification_queue_empty)) {
+            QUEUE_NOTIFICATION_ID
+        } else {
+            HALT_NOTIFICATION_ID
+        }
+        getSystemService(NotificationManager::class.java).notify(id, note)
     }
 
     private fun notifyUniqueDrop(line: String) {
         if (line.isBlank()) return
         createDropChannel()
-        val open = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
         val note = NotificationCompat.Builder(this, DROP_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_bot)
             .setContentTitle(getString(R.string.notification_unique_drop))
@@ -147,7 +220,7 @@ class BotService : Service() {
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_STATUS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(open)
+            .setContentIntent(openAppIntent())
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
         dropNoteSeq += 1
@@ -155,14 +228,53 @@ class BotService : Service() {
             .notify(DROP_NOTIFICATION_BASE + (dropNoteSeq % 20), note)
     }
 
+    private fun openAppIntent(): PendingIntent =
+        PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
     private fun createChannel() {
         val manager = getSystemService(NotificationManager::class.java)
+        manager.deleteNotificationChannel("madhouse-running")
         val channel = NotificationChannel(
             CHANNEL_ID,
             getString(R.string.channel_running),
+            NotificationManager.IMPORTANCE_MIN,
+        )
+        channel.setShowBadge(false)
+        channel.setSound(null, null)
+        channel.enableVibration(false)
+        channel.enableLights(false)
+        channel.lockscreenVisibility = Notification.VISIBILITY_SECRET
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun createFightChannel() {
+        val manager = getSystemService(NotificationManager::class.java)
+        val channel = NotificationChannel(
+            FIGHT_CHANNEL_ID,
+            getString(R.string.channel_fight),
             NotificationManager.IMPORTANCE_LOW,
         )
         channel.setShowBadge(false)
+        channel.setSound(null, null)
+        channel.enableVibration(false)
+        channel.enableLights(false)
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun createStatusChannel() {
+        val manager = getSystemService(NotificationManager::class.java)
+        val channel = NotificationChannel(
+            STATUS_CHANNEL_ID,
+            getString(R.string.channel_status),
+            NotificationManager.IMPORTANCE_DEFAULT,
+        )
+        channel.setShowBadge(true)
         manager.createNotificationChannel(channel)
     }
 
@@ -187,9 +299,13 @@ class BotService : Service() {
     companion object {
         const val ACTION_START = "madhouse.bot.START"
         const val ACTION_STOP = "madhouse.bot.STOP"
-        private const val CHANNEL_ID = "madhouse-running"
+        private const val CHANNEL_ID = "madhouse-running-silent"
+        private const val FIGHT_CHANNEL_ID = "madhouse-fight"
         private const val DROP_CHANNEL_ID = "madhouse-unique-drops"
+        private const val STATUS_CHANNEL_ID = "madhouse-status"
         private const val NOTIFICATION_ID = 16
+        private const val QUEUE_NOTIFICATION_ID = 61
+        private const val HALT_NOTIFICATION_ID = 62
         private const val DROP_NOTIFICATION_BASE = 80
         private const val PREFS = "madhouse"
         private const val KEY_RUNNING = "running"

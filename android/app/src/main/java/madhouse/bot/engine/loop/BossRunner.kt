@@ -16,6 +16,8 @@ import madhouse.bot.engine.domain.ensureDailyDice
 import madhouse.bot.engine.domain.ensurePoker
 import madhouse.bot.engine.domain.ensureDailyPvpEnergyRefill
 import madhouse.bot.engine.domain.fight
+import madhouse.bot.engine.domain.alertBotHalted
+import madhouse.bot.engine.domain.alertQueueEmpty
 import madhouse.bot.engine.domain.logBattle
 import madhouse.bot.engine.domain.logMain
 import madhouse.bot.engine.domain.setEngineActivity
@@ -47,6 +49,7 @@ class BossRunner(private val context: Context) {
     @Volatile
     var stop = false
     private val stopped = { stop }
+    private val skippedInvites = mutableSetOf<String>()
 
     fun run(token: String) {
         val files = context.filesDir
@@ -69,6 +72,7 @@ class BossRunner(private val context: Context) {
         val pokerPaidGate = PaidAttemptGate()
         var pvpEnergyRefillDay: LocalDate? = null
         var battleResumeChecked = false
+        var queueIdleAlerted = false
         val progressFile = File(files, "stat_progress.json")
         val worksFile = File(files, "works.json")
         var nextWorksAt = 0L
@@ -146,6 +150,10 @@ class BossRunner(private val context: Context) {
                     if (order.isEmpty() && current == null) {
                         setEngineActivity("Очередь пуста")
                         logMain("Никого в очереди. В карточке босса включи «В очереди» и Сохранить.")
+                        if (!queueIdleAlerted) {
+                            queueIdleAlerted = true
+                            alertQueueEmpty("Никого в очереди. В карточке босса включи «В очереди» и Сохранить.")
+                        }
                         sleepMs(settings.pollMs, stopped)
                         continue
                     }
@@ -176,10 +184,16 @@ class BossRunner(private val context: Context) {
                             }
                         }
                         if (open.isEmpty()) {
+                            setEngineActivity("Очередь пуста")
                             logMain("Все выбранные боссы закрыты")
+                            if (!queueIdleAlerted) {
+                                queueIdleAlerted = true
+                                alertQueueEmpty("Все выбранные боссы закрыты")
+                            }
                             sleepMs(settings.pollMs, stopped)
                             continue
                         }
+                        queueIdleAlerted = false
                         val pick = open[cursor % open.size]
                         val bossId = pick.second
                         val flags = pick.third
@@ -216,13 +230,39 @@ class BossRunner(private val context: Context) {
                                 sleepMs(settings.pollMs, stopped)
                                 continue
                             }
-                            val accepted = api.obj(
-                                "POST",
-                                "/api/bosses/invitations/${invite.optString("invitationId")}/accept",
-                                JSONObject().put("operationId", op()),
-                            )
+                            val inviteId = invite.optString("invitationId")
+                            val accepted = try {
+                                api.obj(
+                                    "POST",
+                                    "/api/bosses/invitations/$inviteId/accept",
+                                    JSONObject().put("operationId", op()),
+                                )
+                            } catch (error: ApiError) {
+                                if (isRoomFull(error)) {
+                                    skipFullRoom(inviteId, db.name(bossId), open.size > 1)
+                                    if (open.size > 1) {
+                                        cursor += 1
+                                        announced = null
+                                    } else {
+                                        sleepMs(settings.pollMs, stopped)
+                                    }
+                                    continue
+                                }
+                                throw error
+                            }
                             if (accepted.opt("success") == false) {
-                                logBattle("не принял: ${accepted.optString("error")}")
+                                val err = accepted.optString("error")
+                                if (isRoomFullError(err)) {
+                                    skipFullRoom(inviteId, db.name(bossId), open.size > 1)
+                                    if (open.size > 1) {
+                                        cursor += 1
+                                        announced = null
+                                    } else {
+                                        sleepMs(settings.pollMs, stopped)
+                                    }
+                                    continue
+                                }
+                                logBattle("не принял: $err")
                                 sleepMs(settings.pollMs, stopped)
                                 continue
                             }
@@ -339,6 +379,7 @@ class BossRunner(private val context: Context) {
                 } catch (error: ApiError) {
                     if (error.status == 401) {
                         logMain("Ключ отклонён ($error). Остановлен")
+                        alertBotHalted("Ключ отклонён")
                         break
                     }
                     logMain("ошибка API: $error. Перезапускаю цикл")
@@ -352,6 +393,7 @@ class BossRunner(private val context: Context) {
             logMain("Остановлен")
         } finally {
             hub.close()
+            if (!stop) alertBotHalted("Цикл боссов завершён")
             EngineRuntime.onEngineStopped()
             logMain("Цикл боссов завершён")
         }
@@ -500,13 +542,31 @@ class BossRunner(private val context: Context) {
             val peer = invite.optString("peerUsername").lowercase()
             if (peer !in wanted) continue
             val bossId = invite.n("bossId") ?: continue
+            val inviteId = invite.optString("invitationId")
+            if (inviteId.isNotBlank() && inviteId in skippedInvites) continue
             if (!repairIfBroken(api, stopped)) return null
-            val accepted = api.obj(
-                "POST",
-                "/api/bosses/invitations/${invite.optString("invitationId")}/accept",
-                JSONObject().put("operationId", op()),
-            )
-            if (accepted.opt("success") == false) return null
+            val accepted = try {
+                api.obj(
+                    "POST",
+                    "/api/bosses/invitations/$inviteId/accept",
+                    JSONObject().put("operationId", op()),
+                )
+            } catch (error: ApiError) {
+                if (isRoomFull(error)) {
+                    skipFullRoom(inviteId, db.name(bossId), hasOthers = false)
+                    continue
+                }
+                throw error
+            }
+            if (accepted.opt("success") == false) {
+                val err = accepted.optString("error")
+                if (isRoomFullError(err)) {
+                    skipFullRoom(inviteId, db.name(bossId), hasOthers = false)
+                    continue
+                }
+                logBattle("не принял: $err")
+                return null
+            }
             val battleId = accepted.obj("invitation")?.optString("battleId").orEmpty()
                 .ifBlank { invite.optString("battleId") }
             if (battleId.isBlank()) return null
@@ -523,10 +583,36 @@ class BossRunner(private val context: Context) {
         val items = payload.optJSONArray("items") ?: return null
         for (i in 0 until items.length()) {
             val invite = items.optJSONObject(i) ?: continue
+            val inviteId = invite.optString("invitationId")
+            if (inviteId.isNotBlank() && inviteId in skippedInvites) continue
             if (invite.n("bossId") == bossId) return invite
         }
         return null
     }
+
+    private fun skipFullRoom(inviteId: String, bossName: String, hasOthers: Boolean) {
+        if (inviteId.isNotBlank()) skippedInvites.add(inviteId)
+        if (hasOthers) {
+            logBattle("комната $bossName полная, дальше по очереди")
+        } else {
+            logBattle("комната $bossName полная, жду другое приглашение")
+        }
+    }
+
+    private fun isRoomFull(error: ApiError): Boolean {
+        if (error.status != 409) return false
+        val text = buildString {
+            append(error.message.orEmpty())
+            when (val payload = error.payload) {
+                is JSONObject -> append(payload.toString())
+                null -> {}
+                else -> append(payload.toString())
+            }
+        }.lowercase()
+        return "room_full" in text
+    }
+
+    private fun isRoomFullError(err: String): Boolean = "room_full" in err.lowercase()
 
     private fun inThis(battle: JSONObject, playerId: Int): Boolean {
         val people = battle.optJSONArray("participants") ?: return false

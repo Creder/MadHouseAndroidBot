@@ -28,6 +28,7 @@ object BotEngine {
                         "Нет входа в игру. Открой Настройки: укажи Telegram (api_id, api_hash) или вставь ключ. " +
                                 "Держи приложение на экране, если Telegram попросит код.",
                     )
+                    EngineRuntime.bridge.postHaltAlert("Нет входа в игру")
                     EngineRuntime.bridge.postRunning(false)
                     return@Thread
                 }
@@ -38,6 +39,9 @@ object BotEngine {
                     "Main",
                     "Сбой запуска: ${error.message ?: error.javaClass.simpleName}"
                 )
+                EngineRuntime.bridge.postHaltAlert(
+                    "Сбой запуска: ${error.message ?: error.javaClass.simpleName}",
+                )
                 EngineRuntime.bridge.postRunning(false)
             }
         }, "madhouse-kotlin")
@@ -45,6 +49,9 @@ object BotEngine {
             EngineRuntime.bridge.postLog(
                 "Main",
                 "Поток упал: ${error.message ?: error.javaClass.simpleName}"
+            )
+            EngineRuntime.bridge.postHaltAlert(
+                "Поток упал: ${error.message ?: error.javaClass.simpleName}",
             )
             EngineRuntime.bridge.postRunning(false)
         }

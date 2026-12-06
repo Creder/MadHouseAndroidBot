@@ -241,8 +241,6 @@ fun BossScreen(viewModel: BossViewModel) {
                     message = ui.message,
                     running = running,
                     engineRunning = engineRunning,
-                    queueCount = viewModel.queueCount,
-                    queueUniqueRemaining = viewModel.queueUniqueRemaining,
                     scanningBosses = scanningBosses,
                     toast = toast,
                     bossLog = bossLog,

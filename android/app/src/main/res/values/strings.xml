@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">MadHouse</string>
-    <string name="channel_running">Бот работает</string>
+    <string name="channel_running">Служба</string>
+    <string name="channel_fight">Статус</string>
     <string name="channel_drops">Уникальный дроп</string>
-    <string name="notification_title">MadHouse в фоне</string>
-    <string name="notification_text">Очередь боссов на связи. Экран можно выключить.</string>
+    <string name="channel_status">Состояние</string>
     <string name="notification_unique_drop">Уникальный предмет</string>
-    <string name="notification_stop">Стоп</string>
+    <string name="notification_bot_halted">Бот встал</string>
+    <string name="notification_queue_empty">Очередь пуста</string>
 </resources>

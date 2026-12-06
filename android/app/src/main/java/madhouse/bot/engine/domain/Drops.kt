@@ -30,6 +30,10 @@ fun logDrop(text: String) = EngineRuntime.bridge.postSessionDrop(text)
 
 fun setEngineActivity(text: String) = EngineRuntime.bridge.postActivity(text)
 
+fun alertQueueEmpty(detail: String) = EngineRuntime.bridge.postAlert("Очередь пуста", detail)
+
+fun alertBotHalted(reason: String) = EngineRuntime.bridge.postHaltAlert(reason)
+
 fun noteSessionDrops(bossName: String, names: List<String>) {
     val clean = names.filter { it.isNotBlank() }
     for (name in clean) logDrop("$bossName: $name")
@@ -133,7 +137,8 @@ class DropDb(private val file: File) {
     }
 
     fun syncFromCard(boss: JSONObject): JSONObject {
-        val fresh = progressOf(boss, unlockedStashPieces(file.parentFile))
+        val stashDir = file.parentFile
+        val fresh = progressOf(boss, if (stashDir != null) unlockedStashPieces(stashDir) else emptySet())
         val id = fresh.optInt("id")
         val previous = find(id)
         if (previous != null) {
@@ -161,7 +166,8 @@ class DropDb(private val file: File) {
 
     fun stopReason(id: Int, stop: String): String? {
         val row = find(id) ?: return null
-        if (promoteUnlockedStash(row, file.parentFile)) save()
+        val stashDir = file.parentFile
+        if (stashDir != null && promoteUnlockedStash(row, stashDir)) save()
         val remaining = row.optJSONArray("remaining")?.length() ?: 0
         val unlocked = row.optJSONArray("unlocked")?.length() ?: 0
         val dropsDone = remaining + unlocked > 0 && remaining == 0
