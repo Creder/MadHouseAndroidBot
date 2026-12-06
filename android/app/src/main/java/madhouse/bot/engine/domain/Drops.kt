@@ -1,7 +1,7 @@
 package madhouse.bot.engine.domain
 
 import madhouse.bot.data.JsonFiles
-import madhouse.bot.data.unlockedStashPieces
+import madhouse.bot.data.stashPieceUnlocks
 import madhouse.bot.engine.EngineRuntime
 import madhouse.bot.engine.LogChannel
 import madhouse.bot.engine.network.GameApi
@@ -138,13 +138,15 @@ class DropDb(private val file: File) {
 
     fun syncFromCard(boss: JSONObject): JSONObject {
         val stashDir = file.parentFile
-        val fresh = progressOf(boss, if (stashDir != null) unlockedStashPieces(stashDir) else emptySet())
+        val stashState = stashPieceUnlocks(stashDir)
+        val fresh = progressOf(boss, stashState.filterValues { it }.keys)
         val id = fresh.optInt("id")
         val previous = find(id)
         if (previous != null) {
             val kills = max(previous.n("killCount") ?: 0, fresh.n("killCount") ?: 0)
             if (kills > 0 || previous.has("killCount")) fresh.put("killCount", kills)
-            keepKnownUnlocks(previous, fresh)
+            keepKnownUnlocks(previous, fresh, stashState)
+            if (stashDir != null) reconcileStashUnlocks(fresh, stashDir)
             for (key in listOf("floor", "floorNumber", "blockCode", "blockName")) {
                 val value = previous.optString(key)
                 if (value.isNotBlank()) fresh.put(key, previous.opt(key))
@@ -167,7 +169,7 @@ class DropDb(private val file: File) {
     fun stopReason(id: Int, stop: String): String? {
         val row = find(id) ?: return null
         val stashDir = file.parentFile
-        if (stashDir != null && promoteUnlockedStash(row, stashDir)) save()
+        if (stashDir != null && reconcileStashUnlocks(row, stashDir)) save()
         val remaining = row.optJSONArray("remaining")?.length() ?: 0
         val unlocked = row.optJSONArray("unlocked")?.length() ?: 0
         val dropsDone = remaining + unlocked > 0 && remaining == 0
@@ -205,8 +207,7 @@ private fun progressOf(boss: JSONObject, openedStash: Set<Pair<Int, Int>>): JSON
                 val item = JSONObject().put("type", type).put("name", name)
                 if (ingredientId != null) item.put("entityId", ingredientId)
                 if (setId != null) item.put("zoneId", setId)
-                val opened = stashDropOpened(drop) ||
-                    (setId != null && ingredientId != null && (setId to ingredientId) in openedStash)
+                val opened = setId != null && ingredientId != null && (setId to ingredientId) in openedStash
                 if (opened) unlocked.put(item) else remaining.put(item)
             }
 
@@ -254,38 +255,47 @@ private fun progressOf(boss: JSONObject, openedStash: Set<Pair<Int, Int>>): JSON
         .put("unlocked", unlocked)
 }
 
-/** Заначка на карточке босса: purchaseUnlocked важнее пустого unlockedByBoss. */
-private fun stashDropOpened(drop: JSONObject): Boolean {
-    if (truth(drop, "purchaseUnlocked")) return true
-    val state = drop.obj("playerState") ?: return false
-    return truth(state, "purchaseUnlocked") ||
-        truth(state, "unlocked") ||
-        truth(state, "unlockedByBoss") ||
-        truth(state, "owned")
+private fun stashKey(item: JSONObject): Pair<Int, Int>? {
+    val setId = item.n("zoneId") ?: return null
+    val ingredientId = item.n("entityId") ?: return null
+    return setId to ingredientId
 }
 
-private fun truth(obj: JSONObject, key: String): Boolean =
-    obj.has(key) && !obj.isNull(key) && obj.optBoolean(key)
-
-private fun promoteUnlockedStash(row: JSONObject, dir: File): Boolean {
-    val known = unlockedStashPieces(dir)
-    if (known.isEmpty()) return false
-    val remaining = row.optJSONArray("remaining") ?: return false
+private fun reconcileStashUnlocks(row: JSONObject, dir: File): Boolean {
+    val state = stashPieceUnlocks(dir)
+    if (state.isEmpty()) return false
+    val remaining = row.optJSONArray("remaining") ?: JSONArray().also { row.put("remaining", it) }
     val unlocked = row.optJSONArray("unlocked") ?: JSONArray().also { row.put("unlocked", it) }
-    val move = mutableListOf<Int>()
+    var changed = false
+    val promote = mutableListOf<Int>()
     for (index in 0 until remaining.length()) {
         val item = remaining.optJSONObject(index) ?: continue
         if (item.optString("type") != "stash_ingredient") continue
-        val setId = item.n("zoneId") ?: continue
-        val ingredientId = item.n("entityId") ?: continue
-        if (setId to ingredientId in known) move.add(index)
+        val key = stashKey(item) ?: continue
+        if (state[key] == true) promote.add(index)
     }
-    if (move.isEmpty()) return false
-    move.sortedDescending().forEach { index ->
-        unlocked.put(remaining.optJSONObject(index))
-        remaining.remove(index)
+    if (promote.isNotEmpty()) {
+        promote.sortedDescending().forEach { index ->
+            unlocked.put(remaining.optJSONObject(index))
+            remaining.remove(index)
+        }
+        changed = true
     }
-    return true
+    val demote = mutableListOf<Int>()
+    for (index in 0 until unlocked.length()) {
+        val item = unlocked.optJSONObject(index) ?: continue
+        if (item.optString("type") != "stash_ingredient") continue
+        val key = stashKey(item) ?: continue
+        if (state[key] == false) demote.add(index)
+    }
+    if (demote.isNotEmpty()) {
+        demote.sortedDescending().forEach { index ->
+            remaining.put(unlocked.optJSONObject(index))
+            unlocked.remove(index)
+        }
+        changed = true
+    }
+    return changed
 }
 
 private fun JSONObject?.amount(field: String): Any {
@@ -293,7 +303,11 @@ private fun JSONObject?.amount(field: String): Any {
     return value
 }
 
-private fun keepKnownUnlocks(previous: JSONObject, fresh: JSONObject) {
+private fun keepKnownUnlocks(
+    previous: JSONObject,
+    fresh: JSONObject,
+    stashState: Map<Pair<Int, Int>, Boolean>,
+) {
     val prevUnlocked = previous.optJSONArray("unlocked") ?: return
     if (prevUnlocked.length() == 0) return
     val remaining = fresh.optJSONArray("remaining") ?: return
@@ -302,6 +316,10 @@ private fun keepKnownUnlocks(previous: JSONObject, fresh: JSONObject) {
     val move = mutableListOf<Int>()
     for (index in 0 until remaining.length()) {
         val item = remaining.optJSONObject(index) ?: continue
+        if (item.optString("type") == "stash_ingredient") {
+            val piece = stashKey(item)
+            if (piece != null && stashState[piece] == false) continue
+        }
         val key = dropKey(item) ?: continue
         if (key in have) {
             move.add(index)

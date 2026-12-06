@@ -41,7 +41,7 @@ class WorksGearRepository(filesDir: File) {
                         id = piece.optInt("id", pieceIndex + 1),
                         owned = piece.optInt("owned", 0).coerceAtLeast(0),
                         title = piece.optString("title"),
-                        purchaseUnlocked = piece.optBoolean("purchaseUnlocked", true),
+                        purchaseUnlocked = piece.has("purchaseUnlocked") && piece.optBoolean("purchaseUnlocked"),
                     ),
                 )
             }

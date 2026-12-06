@@ -62,7 +62,7 @@ data class StashPiece(
     val owned: Int,
     val title: String = "",
     /** Ingredient unlocked for drop/purchase (API: purchaseUnlocked). */
-    val purchaseUnlocked: Boolean = true,
+    val purchaseUnlocked: Boolean = false,
 )
 
 data class StashSet(
@@ -353,17 +353,18 @@ private fun blockTitle(code: String, name: String): String = when {
 
 fun isTrackedDrop(type: String): Boolean = type in trackedTypes
 
-/** Детали заначек, которые в stash.json уже открыты (purchaseUnlocked). */
-fun unlockedStashPieces(dir: File): Set<Pair<Int, Int>> {
+/** purchaseUnlocked по (setId, ingredientId) из stash.json. */
+fun stashPieceUnlocks(dir: File?): Map<Pair<Int, Int>, Boolean> {
+    if (dir == null) return emptyMap()
     val file = File(dir, "stash.json")
-    if (!file.isFile) return emptySet()
+    if (!file.isFile) return emptyMap()
     val root = try {
         JSONObject(file.readText())
     } catch (_: Exception) {
-        return emptySet()
+        return emptyMap()
     }
-    val sets = root.optJSONArray("sets") ?: return emptySet()
-    val out = mutableSetOf<Pair<Int, Int>>()
+    val sets = root.optJSONArray("sets") ?: return emptyMap()
+    val out = mutableMapOf<Pair<Int, Int>, Boolean>()
     for (index in 0 until sets.length()) {
         val set = sets.optJSONObject(index) ?: continue
         val setId = set.optInt("id")
@@ -371,13 +372,18 @@ fun unlockedStashPieces(dir: File): Set<Pair<Int, Int>> {
         val pieces = set.optJSONArray("pieces") ?: continue
         for (pieceIndex in 0 until pieces.length()) {
             val piece = pieces.optJSONObject(pieceIndex) ?: continue
-            if (!piece.has("purchaseUnlocked") || !piece.optBoolean("purchaseUnlocked")) continue
             val ingredientId = piece.optInt("id")
-            if (ingredientId > 0) out.add(setId to ingredientId)
+            if (ingredientId <= 0) continue
+            val opened = piece.has("purchaseUnlocked") && piece.optBoolean("purchaseUnlocked")
+            out[setId to ingredientId] = opened
         }
     }
     return out
 }
+
+/** Детали заначек, которые в stash.json уже открыты (purchaseUnlocked). */
+fun unlockedStashPieces(dir: File): Set<Pair<Int, Int>> =
+    stashPieceUnlocks(dir).filterValues { it }.keys
 
 fun groupStash(sets: List<StashSet>): List<StashGroup> {
     val groups = linkedMapOf<String, MutableList<StashSet>>()

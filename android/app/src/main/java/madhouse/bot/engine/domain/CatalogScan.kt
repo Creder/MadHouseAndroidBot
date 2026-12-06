@@ -102,7 +102,7 @@ fun refreshStash(context: Context): String {
                         .put("id", part.n("setId") ?: 0)
                         .put("owned", part.n("owned") ?: 0)
                         .put("title", part.optString("title"))
-                        .put("purchaseUnlocked", part.optBoolean("purchaseUnlocked", true)),
+                        .put("purchaseUnlocked", part.optBoolean("purchaseUnlocked", false)),
                 )
             }
         } else {
@@ -113,7 +113,7 @@ fun refreshStash(context: Context): String {
                     JSONObject()
                         .put("id", part.n("ingredientId") ?: (pieceIndex + 1))
                         .put("owned", part.n("owned") ?: 0)
-                        .put("purchaseUnlocked", part.optBoolean("purchaseUnlocked", true)),
+                        .put("purchaseUnlocked", part.optBoolean("purchaseUnlocked", false)),
                 )
             }
         }
