@@ -132,8 +132,16 @@ class DropDb(private val file: File) {
             if (item != null) unlocked.put(item)
             remaining.remove(index)
         }
-        if (moved.isNotEmpty()) save()
+        if (moved.isNotEmpty()) {
+            markStashOpenedFromDrops(file.parentFile, drops)
+            save()
+        }
         return moved.filter { it.isNotBlank() }
+    }
+
+    fun syncStash(api: GameApi) {
+        val dir = file.parentFile ?: return
+        writeStashSnapshot(api, dir)
     }
 
     fun syncFromCard(boss: JSONObject): JSONObject {
@@ -253,6 +261,39 @@ private fun progressOf(boss: JSONObject, openedStash: Set<Pair<Int, Int>>): JSON
         .put("stash", stash)
         .put("remaining", remaining)
         .put("unlocked", unlocked)
+}
+
+private fun markStashOpenedFromDrops(dir: File?, drops: JSONArray) {
+    val folder = dir ?: return
+    val stashFile = File(folder, "stash.json")
+    if (!stashFile.isFile) return
+    val root = try {
+        JSONObject(stashFile.readText())
+    } catch (_: Exception) {
+        return
+    }
+    val sets = root.optJSONArray("sets") ?: return
+    var changed = false
+    for (index in 0 until drops.length()) {
+        val drop = drops.optJSONObject(index) ?: continue
+        if (drop.optString("type") != "stash_ingredient") continue
+        val setId = drop.n("setId") ?: drop.n("zoneId") ?: continue
+        val ingredientId = drop.n("ingredientId") ?: continue
+        for (setIndex in 0 until sets.length()) {
+            val set = sets.optJSONObject(setIndex) ?: continue
+            if (set.optInt("id") != setId) continue
+            val pieces = set.optJSONArray("pieces") ?: continue
+            for (pieceIndex in 0 until pieces.length()) {
+                val piece = pieces.optJSONObject(pieceIndex) ?: continue
+                if (piece.optInt("id") != ingredientId) continue
+                if (!piece.optBoolean("purchaseUnlocked", false)) {
+                    piece.put("purchaseUnlocked", true)
+                    changed = true
+                }
+            }
+        }
+    }
+    if (changed) JsonFiles.writeJson(stashFile, root, unescapeUnicode = true)
 }
 
 private fun stashKey(item: JSONObject): Pair<Int, Int>? {

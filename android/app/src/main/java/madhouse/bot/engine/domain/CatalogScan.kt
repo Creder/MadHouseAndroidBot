@@ -85,6 +85,12 @@ fun scanWorks(context: Context): String {
 fun refreshStash(context: Context): String {
     val api = apiOrNull(context) ?: return "Нет сессии Telegram"
     logWork("Читаю заначки…")
+    val count = writeStashSnapshot(api, context.filesDir)
+    logWork("Заначки: $count")
+    return "Заначки: $count"
+}
+
+fun writeStashSnapshot(api: GameApi, filesDir: File): Int {
     val payload = api.obj("GET", "/api/stash/sets")
     val sets = payload.optJSONArray("sets") ?: JSONArray()
     val saved = JSONArray()
@@ -129,13 +135,12 @@ fun refreshStash(context: Context): String {
         )
     }
     writeCatalog(
-        File(context.filesDir, "stash.json"),
+        File(filesDir, "stash.json"),
         JSONObject()
             .put("updatedAt", Instant.now().toString().take(19) + "Z")
             .put("sets", saved),
     )
-    logWork("Заначки: ${saved.length()}")
-    return "Заначки: ${saved.length()}"
+    return saved.length()
 }
 
 fun scanGear(context: Context): String {
@@ -161,6 +166,12 @@ fun scanGear(context: Context): String {
 
 fun scanBosses(context: Context): String {
     val api = apiOrNull(context) ?: return "Нет сессии Telegram"
+    try {
+        val stash = writeStashSnapshot(api, context.filesDir)
+        logMain("Заначки обновлены: $stash")
+    } catch (error: Exception) {
+        logMain("Заначки не обновил: ${error.message ?: error.javaClass.simpleName}")
+    }
     val file = File(context.filesDir, "boss_drops.json")
     val ids = bossIds(file)
     if (ids.isEmpty()) return "В базе нет боссов"
