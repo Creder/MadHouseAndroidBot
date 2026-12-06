@@ -298,13 +298,19 @@ private fun grantedDropLabels(drops: JSONArray): List<String> {
     val labels = mutableListOf<String>()
     for (index in 0 until drops.length()) {
         val drop = drops.optJSONObject(index) ?: continue
-        if (drop.has("granted") && !drop.optBoolean("granted")) continue
-        val name = drop.optString("name").trim()
-        if (name.isBlank()) continue
+        if (drop.has("granted") && (drop.isNull("granted") || !drop.optBoolean("granted"))) continue
+        val name = drop.textOrNull("name") ?: continue
         val amount = drop.n("amount") ?: 1
         labels.add(if (amount > 1) "$name ×$amount" else name)
     }
     return labels
+}
+
+private fun JSONObject.textOrNull(key: String): String? {
+    if (!has(key) || isNull(key)) return null
+    val value = optString(key).trim()
+    if (value.isEmpty() || value.equals("null", ignoreCase = true)) return null
+    return value
 }
 
 private fun finish(
@@ -349,10 +355,7 @@ private fun finish(
     val loot = drops?.let { grantedDropLabels(it) }.orEmpty()
     if (loot.isNotEmpty()) bits.add(loot.joinToString(", "))
     else if (noted.isNotEmpty()) bits.add(noted.joinToString(", "))
-    else {
-        val reason = settled?.optString("rewardReason").orEmpty()
-        if (reason.isNotBlank()) bits.add(reason)
-    }
+    else settled?.textOrNull("rewardReason")?.let { bits.add(it) }
     val detail = if (bits.isEmpty()) status else "$status, ${bits.joinToString(", ")}"
     logMain("Босс $label: бой закончен ($detail)")
     return "бой закончен: $detail"
