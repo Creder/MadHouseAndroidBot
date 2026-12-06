@@ -1,5 +1,6 @@
 package madhouse.bot.engine.domain
 
+import madhouse.bot.data.BotConfig
 import madhouse.bot.data.JsonFiles
 import madhouse.bot.engine.network.ApiError
 import madhouse.bot.engine.network.GameApi
@@ -176,6 +177,7 @@ fun runGear(
     val targets = weapons.map { "weapon" to it } + pets.map { "pet" to it }
     if (targets.isEmpty()) return
     setEngineActivity("Прокачка вещей")
+    val configFile = File(gearFile.parentFile, BotConfig.FILE_NAME)
     var broke = false
     for ((kind, id) in targets) {
         if (stopped()) throw Stopped()
@@ -184,18 +186,8 @@ fun runGear(
         val currency = madhouse.bot.data.normalizeUpgradeCurrency(
             if (kind == "weapon") weaponCurrency else petCurrency,
         )
-        val selected = if (kind == "weapon") {
-            api.obj("PUT", "/api/weapons/select", JSONObject().put("weaponId", id))
-        } else {
-            api.obj("PUT", "/api/pets/select", JSONObject().put("petId", id))
-        }
         val log = if (kind == "weapon") ::logWeapon else ::logPet
-        if (selected.opt("success") == false) {
-            log("не выбрал $label")
-            continue
-        }
-        while (true) {
-            if (stopped()) throw Stopped()
+        fun snapshot(): Triple<Int, Int, Int?> {
             val payload = if (kind == "weapon") api.obj("GET", "/api/weapons/$id") else api.obj(
                 "GET",
                 "/api/pets/$id"
@@ -209,9 +201,32 @@ fun runGear(
                         ?.n("currentCost")
                 }
             }
+            return Triple(level, cap, cost)
+        }
+        val (startLevel, startCap, startCost) = snapshot()
+        if (startLevel >= startCap) {
+            log("$label уже $startLevel/$startCap")
+            noteGear(gearFile, kind, id, startLevel, startCap, startCost, currency)
+            dropUpgradeTarget(configFile, kind, id)
+            continue
+        }
+        val selected = if (kind == "weapon") {
+            api.obj("PUT", "/api/weapons/select", JSONObject().put("weaponId", id))
+        } else {
+            api.obj("PUT", "/api/pets/select", JSONObject().put("petId", id))
+        }
+        if (selected.opt("success") == false) {
+            log("не выбрал $label")
+            continue
+        }
+        var level = startLevel
+        var cap = startCap
+        var cost = startCost
+        while (true) {
+            if (stopped()) throw Stopped()
             if (level >= cap) {
-                log("$label уже $level/$cap")
                 noteGear(gearFile, kind, id, level, cap, cost, currency)
+                dropUpgradeTarget(configFile, kind, id)
                 break
             }
             if (cost == null || cost <= 0) break
@@ -224,6 +239,10 @@ fun runGear(
             } catch (error: ApiError) {
                 if (error.status == 429) {
                     sleepMs(2000, stopped)
+                    val retry = snapshot()
+                    level = retry.first
+                    cap = retry.second
+                    cost = retry.third
                     continue
                 }
                 log("не прокачал $label: $error")
@@ -245,8 +264,16 @@ fun runGear(
                 val spentText = if (spent != null) ", −$spent" else ""
                 log("$label: мимо, ${after ?: level}/$cap$spentText")
             }
-            noteGear(gearFile, kind, id, after ?: level, cap, cost, currency)
-            if ((after ?: level) >= cap) break
+            level = after ?: level
+            noteGear(gearFile, kind, id, level, cap, cost, currency)
+            if (level >= cap) {
+                dropUpgradeTarget(configFile, kind, id)
+                break
+            }
+            val next = snapshot()
+            level = next.first
+            cap = next.second
+            cost = next.third
         }
     }
 }
@@ -280,6 +307,29 @@ private fun noteGear(
         break
     }
     writePretty(file, root)
+}
+
+private fun dropUpgradeTarget(configFile: File, kind: String, id: Int) {
+    if (!configFile.isFile) return
+    val root = try {
+        JSONObject(configFile.readText())
+    } catch (_: Exception) {
+        return
+    }
+    val key = if (kind == "weapon") "upgrade_weapons" else "upgrade_pets"
+    val rows = root.optJSONArray(key) ?: return
+    val next = JSONArray()
+    var removed = false
+    for (index in 0 until rows.length()) {
+        if (rows.optInt(index) == id) {
+            removed = true
+            continue
+        }
+        next.put(rows.opt(index))
+    }
+    if (!removed) return
+    root.put(key, next)
+    writePretty(configFile, root)
 }
 
 private fun writePretty(file: File, root: JSONObject) {
