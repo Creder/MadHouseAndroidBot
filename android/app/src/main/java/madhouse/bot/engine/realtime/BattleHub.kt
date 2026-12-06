@@ -1,5 +1,6 @@
 package madhouse.bot.engine.realtime
 
+import madhouse.bot.data.optBattleRoster
 import madhouse.bot.engine.EngineRuntime
 import madhouse.bot.engine.domain.logBattle
 import madhouse.bot.engine.domain.sleepMs
@@ -272,7 +273,9 @@ class BattleHub(
             title,
             payload.n("bossHealth"),
             payload.n("bossMaxHealth"),
-            payload.optJSONArray("participants")
+            payload.optBattleRoster(),
+            selfHealth = payload.n("playerHealth"),
+            selfDamage = payload.n("myDamage") ?: payload.n("playerDamage"),
         )
     }
 }

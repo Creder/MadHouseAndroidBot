@@ -1,6 +1,7 @@
 package madhouse.bot.engine.domain
 
 import madhouse.bot.data.Settings
+import madhouse.bot.data.optBattleRoster
 import madhouse.bot.engine.network.ApiError
 import madhouse.bot.engine.network.GameApi
 import madhouse.bot.engine.network.Stopped
@@ -76,7 +77,11 @@ private fun postBattle(name: String, battle: JSONObject?, elapsed: String?, play
         name,
         battle?.n("bossHealth"),
         battle?.n("bossMaxHealth"),
-        battle?.optJSONArray("participants")
+        battle?.optBattleRoster(),
+        elapsed,
+        battle?.n("playerHealth"),
+        battle?.n("myDamage") ?: battle?.n("playerDamage"),
+        playerId,
     )
 }
 

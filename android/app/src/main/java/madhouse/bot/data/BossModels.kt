@@ -128,6 +128,7 @@ data class BattleParticipant(
     val maxHealth: Int?,
     val damageDealt: Int?,
     val leader: Boolean,
+    val playerId: Int? = null,
 )
 
 data class BattleSnapshot(

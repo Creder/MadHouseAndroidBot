@@ -12,6 +12,8 @@ import madhouse.bot.data.BattleParticipant
 import madhouse.bot.data.BattleSnapshot
 import madhouse.bot.data.CasinoCombo
 import madhouse.bot.data.MutagenChestCard
+import madhouse.bot.data.applySelfBattleStats
+import madhouse.bot.data.mergeBattleParticipants
 import madhouse.bot.data.parseDiceCombos
 import madhouse.bot.data.parsePokerCombos
 import madhouse.bot.data.PvpEnergy
@@ -231,13 +233,26 @@ object EngineRuntime {
             nextMax: Int?,
             roster: JSONArray?,
             elapsed: String? = null,
+            selfHealth: Int? = null,
+            selfDamage: Int? = null,
+            selfPlayerId: Int? = null,
         ) {
             if (!name.isNullOrBlank() && name != "—") bossName = name
             if (nextHp != null) bossHealth = nextHp
             if (nextMax != null) bossMaxHealth = nextMax
             if (elapsed != null) elapsedLabel = elapsed
-            val fresh = roster?.toBattleParticipants()
-            if (!fresh.isNullOrEmpty()) participants = fresh
+            val fresh = roster?.toBattleParticipants().orEmpty()
+            if (fresh.isNotEmpty()) {
+                participants = mergeBattleParticipants(participants, fresh)
+            }
+            val nick = EngineRuntime.player.card.value.nickname
+            participants = applySelfBattleStats(
+                participants,
+                selfHealth,
+                selfDamage,
+                selfPlayerId,
+                nick,
+            )
             publish()
         }
 

@@ -63,6 +63,16 @@ fun BattleBar(
                         fontWeight = FontWeight.Bold,
                         color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (active) {
+                        val header = battleHeaderLine(battle)
+                        if (header.isNotBlank()) {
+                            Text(
+                                header,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
                 }
                 Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
             }
@@ -155,4 +165,28 @@ fun BattleBar(
             HorizontalDivider()
         }
     }
+}
+
+private fun battleHeaderLine(battle: BattleSnapshot): String {
+    val parts = mutableListOf<String>()
+    if (battle.bossHealth != null && battle.bossMaxHealth != null) {
+        parts.add("${fmtCount(battle.bossHealth.toLong())} / ${fmtCount(battle.bossMaxHealth.toLong())}")
+    } else if (battle.bossHealth != null) {
+        parts.add(fmtCount(battle.bossHealth.toLong()))
+    }
+    val n = battle.participants.size
+    if (n > 0) parts.add(playersWord(n))
+    return parts.joinToString(" · ")
+}
+
+private fun playersWord(count: Int): String {
+    val mod100 = count % 100
+    val mod10 = count % 10
+    val word = when {
+        mod100 in 11..14 -> "игроков"
+        mod10 == 1 -> "игрок"
+        mod10 in 2..4 -> "игрока"
+        else -> "игроков"
+    }
+    return "$count $word"
 }
