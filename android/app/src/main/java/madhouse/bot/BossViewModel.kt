@@ -24,6 +24,7 @@ import madhouse.bot.data.BossUiState
 import madhouse.bot.data.DiceSettings
 import madhouse.bot.data.GlobalSettings
 import madhouse.bot.data.HospitalCraftPick
+import madhouse.bot.data.HospitalCrewPick
 import madhouse.bot.data.HospitalSnapshot
 import madhouse.bot.data.MutagenChestCard
 import madhouse.bot.data.PvpEnergy
@@ -490,6 +491,11 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHospitalProduct(id: String, pick: HospitalCraftPick) {
         store.setHospitalCraft(store.hospitalCraft.with(id, pick))
+        _uiState.update { it.copy(hospitalCraft = store.hospitalCraft) }
+    }
+
+    fun setHospitalCrew(index: Int, pick: HospitalCrewPick) {
+        store.setHospitalCraft(store.hospitalCraft.withCrew(index, pick))
         _uiState.update { it.copy(hospitalCraft = store.hospitalCraft) }
     }
 

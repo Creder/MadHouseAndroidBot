@@ -11,16 +11,39 @@ data class HospitalProductSpec(
     val title: String,
     val buildingKey: String,
     val alias: String = "",
+    val sortie: Boolean = false,
 )
 
 val hospitalCraftProducts = listOf(
-    HospitalProductSpec("scalpel", "Скальпель", "WS"),
-    HospitalProductSpec("syringe", "Аминазин", "WR", alias = "шприц с ядом"),
-    HospitalProductSpec("shock", "Электрошок", "PW", alias = "шокер"),
+    HospitalProductSpec("scalpel", "Скальпель", "WS", sortie = true),
+    HospitalProductSpec("syringe", "Аминазин", "WR", alias = "шприц с ядом", sortie = true),
+    HospitalProductSpec("shock", "Электрошок", "PW", alias = "шокер", sortie = true),
     HospitalProductSpec("zelenka", "Зелёнка", "NR"),
     HospitalProductSpec("bandage", "Бинт", "NR"),
     HospitalProductSpec("drip", "Капельница", "NR"),
 )
+
+val hospitalSortieProducts = hospitalCraftProducts.filter { it.sortie }
+
+data class HospitalDuration(
+    val minutes: Int,
+    val gateLevel: Int,
+) {
+    val ms: Long = minutes * 60_000L
+}
+
+/** Минуты вылазки и уровень ворот, с которого срок открыт. Как в клиенте игры. */
+val hospitalSortieDurations = listOf(
+    HospitalDuration(30, 1),
+    HospitalDuration(60, 1),
+    HospitalDuration(120, 2),
+    HospitalDuration(240, 4),
+    HospitalDuration(480, 7),
+    HospitalDuration(720, 10),
+)
+
+/** Уровень ворот, с которого открыта бригада 0, 1 и 2. */
+val hospitalCrewUnlockLevels = listOf(1, 3, 6)
 
 fun hospitalTitle(id: String): String =
     hospitalCraftProducts.find { it.id == id }?.title ?: id
@@ -31,19 +54,36 @@ data class HospitalCraftPick(
     val resources: Boolean = false,
 )
 
+data class HospitalCrewPick(
+    val enabled: Boolean = false,
+    val productId: String = "scalpel",
+    val durationMs: Long = 0,
+)
+
 data class HospitalCraftSettings(
     val picks: Map<String, HospitalCraftPick> = emptyMap(),
+    val crews: Map<Int, HospitalCrewPick> = emptyMap(),
 ) {
     fun pick(id: String): HospitalCraftPick = picks[id] ?: HospitalCraftPick()
 
     fun with(id: String, next: HospitalCraftPick): HospitalCraftSettings =
         copy(picks = picks + (id to next))
 
-    fun anyEnabled(): Boolean =
-        hospitalCraftProducts.any { spec ->
-            val row = pick(spec.id)
-            row.enabled || row.resources
+    fun crew(index: Int): HospitalCrewPick = crews[index] ?: HospitalCrewPick()
+
+    fun withCrew(index: Int, next: HospitalCrewPick): HospitalCraftSettings =
+        copy(crews = crews + (index to next))
+
+    fun anyEnabled(): Boolean {
+        if (hospitalCraftProducts.any { spec ->
+                val row = pick(spec.id)
+                row.enabled || row.resources
+            }
+        ) {
+            return true
         }
+        return crews.any { it.value.enabled }
+    }
 }
 
 data class HospitalBatchOffer(
@@ -76,10 +116,30 @@ data class HospitalProductView(
     val upgradeEndsAt: String,
 )
 
+data class HospitalCrewView(
+    val index: Int,
+    val unlockLevel: Int,
+    val unlocked: Boolean,
+    val state: String,
+    val productId: String,
+    val amount: Int,
+    val durationMs: Long,
+    val endsAt: String,
+    val postCut: Double,
+    val fighters: List<String>,
+)
+
+data class HospitalGateView(
+    val level: Int = 0,
+    val totalCut: Double = 0.0,
+    val crews: List<HospitalCrewView> = emptyList(),
+)
+
 data class HospitalSnapshot(
     val loaded: Boolean = false,
     val serverTime: String = "",
     val products: List<HospitalProductView> = emptyList(),
+    val gate: HospitalGateView = HospitalGateView(),
 )
 
 fun formatHospitalDuration(totalSeconds: Int): String {
@@ -114,6 +174,29 @@ fun formatHospitalClock(iso: String): String {
 
 fun hospitalPackLabel(offer: HospitalBatchOffer): String =
     "${offer.amount} шт · ${formatHospitalDuration(offer.seconds)}"
+
+fun hospitalDurationLabel(duration: HospitalDuration): String =
+    formatHospitalDuration(duration.minutes * 60)
+
+fun unlockedSortieDurations(gateLevel: Int): List<HospitalDuration> =
+    hospitalSortieDurations.filter { gateLevel >= it.gateLevel }
+
+fun resolveSortieDuration(savedMs: Long, gateLevel: Int): Long {
+    val open = unlockedSortieDurations(gateLevel)
+    if (open.isEmpty()) return 0
+    if (open.any { it.ms == savedMs }) return savedMs
+    return open.maxOf { it.ms }
+}
+
+fun resolveSortieProduct(saved: String): String {
+    val ids = hospitalSortieProducts.map { it.id }
+    return if (saved in ids) saved else ids.first()
+}
+
+fun formatHospitalCut(value: Double): String {
+    val points = (value * 100).let { kotlin.math.round(it).toInt() }
+    return "$points%"
+}
 
 fun resolveHospitalAmount(saved: Int, packs: List<Int>): Int {
     if (packs.isEmpty()) return 0
@@ -175,7 +258,71 @@ fun parseHospitalSnapshot(payload: JSONObject): HospitalSnapshot {
         loaded = true,
         serverTime = state.optString("serverTime"),
         products = views,
+        gate = parseGate(state.optJSONObject("gate"), state.optString("serverTime")),
     )
+}
+
+private fun parseGate(gate: JSONObject?, serverTime: String): HospitalGateView {
+    val level = gate?.optInt("level", 0)?.coerceAtLeast(0) ?: 0
+    val now = hospitalInstant(serverTime) ?: System.currentTimeMillis()
+    val byIndex = mutableMapOf<Int, JSONObject>()
+    val crews = gate?.optJSONArray("crews")
+    if (crews != null) {
+        for (index in 0 until crews.length()) {
+            val row = crews.optJSONObject(index) ?: continue
+            byIndex[row.optInt("crew", index)] = row
+        }
+    }
+    val views = hospitalCrewUnlockLevels.mapIndexed { index, unlockLevel ->
+        val row = byIndex[index]
+        val unlocked = row != null || level >= unlockLevel
+        val endsAt = row?.optString("endsAt").orEmpty()
+        val raw = row?.optString("state").orEmpty()
+        val stateName = when {
+            !unlocked -> "locked"
+            raw == "out" && hospitalReturned(endsAt, now) -> "back"
+            raw.isBlank() -> "post"
+            else -> raw
+        }
+        HospitalCrewView(
+            index = index,
+            unlockLevel = unlockLevel,
+            unlocked = unlocked,
+            state = stateName,
+            productId = row?.optString("productId").orEmpty(),
+            amount = row?.optInt("amount", 0)?.coerceAtLeast(0) ?: 0,
+            durationMs = row?.optLong("durationMs", 0L)?.coerceAtLeast(0L) ?: 0L,
+            endsAt = endsAt,
+            postCut = row?.optDouble("postCut", 0.0) ?: 0.0,
+            fighters = fighterNames(row?.optJSONArray("fighters")),
+        )
+    }
+    return HospitalGateView(
+        level = level,
+        totalCut = gate?.optDouble("totalCut", 0.0) ?: 0.0,
+        crews = views,
+    )
+}
+
+private fun fighterNames(array: org.json.JSONArray?): List<String> {
+    if (array == null) return emptyList()
+    return (0 until array.length()).mapNotNull { index ->
+        array.optJSONObject(index)?.optString("name")?.takeIf { it.isNotBlank() }
+    }
+}
+
+private fun hospitalInstant(iso: String): Long? {
+    if (iso.isBlank()) return null
+    return try {
+        Instant.parse(iso).toEpochMilli()
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun hospitalReturned(endsAt: String, nowMs: Long): Boolean {
+    val end = hospitalInstant(endsAt) ?: return false
+    return nowMs >= end + 2_000L
 }
 
 private fun timePacks(row: JSONObject, craftSeconds: Int, batchMax: Int): List<HospitalBatchOffer> {

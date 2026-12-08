@@ -98,6 +98,7 @@ import madhouse.bot.ui.tabs.CharacterTab
 import madhouse.bot.ui.tabs.CasinoTab
 import madhouse.bot.ui.tabs.GearTab
 import madhouse.bot.ui.tabs.HospitalCraftTab
+import madhouse.bot.ui.tabs.HospitalCrewsTab
 import madhouse.bot.ui.tabs.MutagenTab
 import madhouse.bot.ui.tabs.PvpTab
 import madhouse.bot.ui.tabs.SessionDropTab
@@ -167,13 +168,13 @@ fun BossScreen(viewModel: BossViewModel) {
     val floorExpanded = remember { mutableStateMapOf<Int, Boolean>() }
     var section by remember { mutableIntStateOf(0) }
     val pagerState = rememberPagerState(pageCount = { 9 })
-    val hospitalPager = rememberPagerState(pageCount = { 1 })
+    val hospitalPager = rememberPagerState(pageCount = { 2 })
     val scope = rememberCoroutineScope()
     val pages = listOf(
         "Персонаж", "Боссы", "Работенка", "Прокачка", "Заначки",
         "Катализаторы", "Казино", "PVP", "Дроп",
     )
-    val hospitalPages = listOf("Создание")
+    val hospitalPages = listOf("Создание", "Бригады")
 
     Scaffold(
         topBar = {
@@ -251,13 +252,21 @@ fun BossScreen(viewModel: BossViewModel) {
                     .padding(padding),
             ) { page ->
                 when (page) {
-                    else -> HospitalCraftTab(
+                    0 -> HospitalCraftTab(
                         settings = ui.hospitalCraft,
                         snapshot = hospital,
                         log = hospitalLog,
                         refreshing = scanningHospital,
                         onRefresh = { viewModel.refreshHospital() },
                         onPick = viewModel::setHospitalProduct,
+                    )
+                    else -> HospitalCrewsTab(
+                        crews = ui.hospitalCraft.crews,
+                        snapshot = hospital,
+                        log = hospitalLog,
+                        refreshing = scanningHospital,
+                        onRefresh = { viewModel.refreshHospital() },
+                        onPick = viewModel::setHospitalCrew,
                     )
                 }
             }

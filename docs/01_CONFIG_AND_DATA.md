@@ -50,7 +50,7 @@
 | `dice` | `enabled`, `free`, `paid`, `paid_count` (лимит платных за «пачку»; −1 в JSON после каждой успешной платной игры), `priority_combos`; раз в сутки (старт / после 00:00) |
 | `character_stats` | `madness`, `aggression`, `rage` — `yes`/`no`; движок качает раз в сутки (старт бота / после 00:00), не между боями |
 | `pvp` | `enabled`, `buy_energy_pills` (пока refill за пилюли; баксы закрывают докупку до следующих суток или перезапуска), `buy_medkits`, `max_refreshes`; бои после босса |
-| `hospital` | Лечебница. Предметы `scalpel`, `syringe`, `shock`, `zelenka`, `bandage`, `drip`: `enabled` — пачка за время (`amount`, `0` — максимальная из комнаты), `resources` — сразу собрать всё, что есть (`POST /api/clan-hub/products/assemble`, число = `ingredientHave`). Между боями: сбор времени и сборка за ресурсы |
+| `hospital` | Лечебница. Предметы `scalpel`, `syringe`, `shock`, `zelenka`, `bandage`, `drip`: `enabled` — пачка за время (`amount`, `0` — максимальная из комнаты), `resources` — сразу собрать всё, что есть (`POST /api/clan-hub/products/assemble`, число = `ingredientHave`). `crews` — бригады `0..2`: `enabled`, `productId` (только оружие), `durationMs` (`0` — самый долгий открытый срок). Сроки вылазки: 30/60 мин с 1 ур. ворот, 2 ч с 2, 4 ч с 4, 8 ч с 7, 12 ч с 10. Бригады открываются на 1, 3 и 6 ур. ворот. Между боями: сбор времени, сборка за ресурсы и вылазка (`/gate/sorties/start`, `/gate/sorties/collect`) |
 
 ## `boss_drops.json`
 

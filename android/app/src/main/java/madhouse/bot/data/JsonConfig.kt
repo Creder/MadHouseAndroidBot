@@ -143,7 +143,16 @@ object JsonConfig {
                 resources = yesFlag(row?.opt("resources")),
             )
         }
-        return HospitalCraftSettings(picks)
+        val crewsNode = node.optJSONObject("crews")
+        val crews = hospitalCrewUnlockLevels.indices.associate { index ->
+            val row = crewsNode?.optJSONObject(index.toString())
+            index to HospitalCrewPick(
+                enabled = yesFlag(row?.opt("enabled")),
+                productId = row?.optString("productId").orEmpty().ifBlank { "scalpel" },
+                durationMs = row?.optLong("durationMs", 0L)?.coerceAtLeast(0L) ?: 0L,
+            )
+        }
+        return HospitalCraftSettings(picks, crews)
     }
 
     fun parsePvpSettings(root: JSONObject): PvpSettings {

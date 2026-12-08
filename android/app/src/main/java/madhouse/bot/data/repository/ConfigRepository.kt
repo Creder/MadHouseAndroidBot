@@ -5,6 +5,7 @@ import madhouse.bot.data.DiceSettings
 import madhouse.bot.data.GlobalSettings
 import madhouse.bot.data.HospitalCraftSettings
 import madhouse.bot.data.hospitalCraftProducts
+import madhouse.bot.data.hospitalCrewUnlockLevels
 import madhouse.bot.data.JsonConfig
 import madhouse.bot.data.JsonFiles
 import madhouse.bot.data.normalizeMedkitCurrency
@@ -136,6 +137,18 @@ class ConfigRepository(filesDir: File) {
                         .put("resources", JsonConfig.yesNo(pick.resources)),
                 )
             }
+            val crews = JSONObject()
+            for (index in hospitalCrewUnlockLevels.indices) {
+                val crew = next.crew(index)
+                crews.put(
+                    index.toString(),
+                    JSONObject()
+                        .put("enabled", JsonConfig.yesNo(crew.enabled))
+                        .put("productId", crew.productId.ifBlank { "scalpel" })
+                        .put("durationMs", crew.durationMs.coerceAtLeast(0L)),
+                )
+            }
+            node.put("crews", crews)
             root.put("hospital", node)
         }
     }
