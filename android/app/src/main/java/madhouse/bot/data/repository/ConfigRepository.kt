@@ -3,6 +3,8 @@ package madhouse.bot.data.repository
 import madhouse.bot.data.BotConfig
 import madhouse.bot.data.DiceSettings
 import madhouse.bot.data.GlobalSettings
+import madhouse.bot.data.HospitalCraftSettings
+import madhouse.bot.data.hospitalCraftProducts
 import madhouse.bot.data.JsonConfig
 import madhouse.bot.data.JsonFiles
 import madhouse.bot.data.normalizeMedkitCurrency
@@ -118,6 +120,23 @@ class ConfigRepository(filesDir: File) {
                     .put("buy_medkits", JsonConfig.yesNo(next.buyMedkits))
                     .put("max_refreshes", next.maxRefreshes),
             )
+        }
+    }
+
+    fun writeHospital(next: HospitalCraftSettings) {
+        updateJson { root ->
+            val node = JSONObject()
+            for (spec in hospitalCraftProducts) {
+                val pick = next.pick(spec.id)
+                node.put(
+                    spec.id,
+                    JSONObject()
+                        .put("enabled", JsonConfig.yesNo(pick.enabled))
+                        .put("amount", pick.amount.coerceAtLeast(0))
+                        .put("resources", JsonConfig.yesNo(pick.resources)),
+                )
+            }
+            root.put("hospital", node)
         }
     }
 

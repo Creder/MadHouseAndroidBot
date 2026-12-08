@@ -29,6 +29,8 @@ import madhouse.bot.engine.domain.repairIfBroken
 import madhouse.bot.engine.domain.runGear
 import madhouse.bot.engine.domain.runMutagenChests
 import madhouse.bot.engine.domain.runMutagens
+import madhouse.bot.engine.domain.logHospital
+import madhouse.bot.engine.domain.runHospitalCraft
 import madhouse.bot.engine.domain.runWorks
 import madhouse.bot.engine.domain.extraDelay
 import madhouse.bot.engine.domain.runPvpAfterBoss
@@ -87,6 +89,7 @@ class BossRunner(private val context: Context) {
         var nextWorksAt = 0L
         var nextChestsAt = 0L
         var nextCraftAt = 0L
+        var nextHospitalAt = 0L
         try {
             while (!stop) {
                 try {
@@ -156,10 +159,12 @@ class BossRunner(private val context: Context) {
                             nextWorksAt,
                             nextChestsAt,
                             nextCraftAt,
+                            nextHospitalAt,
                         )
                         nextWorksAt = due.worksAt
                         nextChestsAt = due.chestsAt
                         nextCraftAt = due.craftAt
+                        nextHospitalAt = due.hospitalAt
                     }
                     if (order.isEmpty() && current == null) {
                         setEngineActivity("Очередь пуста")
@@ -427,10 +432,12 @@ class BossRunner(private val context: Context) {
         worksAt: Long,
         chestsAt: Long,
         craftAt: Long,
+        hospitalAt: Long,
     ): SideDue {
         var nextWorks = worksAt
         var nextChests = chestsAt
         var nextCraft = craftAt
+        var nextHospital = hospitalAt
         val now = System.currentTimeMillis()
         if (now >= nextChests) {
             try {
@@ -477,7 +484,17 @@ class BossRunner(private val context: Context) {
                 nextCraft = System.currentTimeMillis() + 3_000
             }
         }
-        return SideDue(nextWorks, nextChests, nextCraft)
+        if (settings.hospital.anyEnabled() && now >= nextHospital) {
+            try {
+                runHospitalCraft(api, settings.hospital, stopped)
+            } catch (error: Stopped) {
+                throw error
+            } catch (error: Exception) {
+                logHospital("ошибка: ${error.message ?: error.javaClass.simpleName}")
+            }
+            nextHospital = System.currentTimeMillis() + 20_000
+        }
+        return SideDue(nextWorks, nextChests, nextCraft, nextHospital)
     }
 
     private fun pauseAfterFault() {
@@ -699,4 +716,4 @@ class BossRunner(private val context: Context) {
 
 }
 
-private data class SideDue(val worksAt: Long, val chestsAt: Long, val craftAt: Long)
+private data class SideDue(val worksAt: Long, val chestsAt: Long, val craftAt: Long, val hospitalAt: Long)

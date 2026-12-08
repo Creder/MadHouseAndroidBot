@@ -18,6 +18,7 @@ data class BossUiState(
     val statUpgrades: StatUpgradeSettings = StatUpgradeSettings(),
     val statProgress: StatUpgradeProgress = StatUpgradeProgress(),
     val pvpSettings: PvpSettings = PvpSettings(),
+    val hospitalCraft: HospitalCraftSettings = HospitalCraftSettings(),
     val settings: GlobalSettings = GlobalSettings(),
     val message: String? = null,
     val setup: SetupSnapshot = SetupSnapshot(),

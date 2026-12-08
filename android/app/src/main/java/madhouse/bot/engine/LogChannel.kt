@@ -13,4 +13,5 @@ enum class LogChannel {
     Poker,
     Pvp,
     Drop,
+    Hospital,
 }

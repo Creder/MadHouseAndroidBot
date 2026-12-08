@@ -50,6 +50,7 @@
 | `dice` | `enabled`, `free`, `paid`, `paid_count` (лимит платных за «пачку»; −1 в JSON после каждой успешной платной игры), `priority_combos`; раз в сутки (старт / после 00:00) |
 | `character_stats` | `madness`, `aggression`, `rage` — `yes`/`no`; движок качает раз в сутки (старт бота / после 00:00), не между боями |
 | `pvp` | `enabled`, `buy_energy_pills` (пока refill за пилюли; баксы закрывают докупку до следующих суток или перезапуска), `buy_medkits`, `max_refreshes`; бои после босса |
+| `hospital` | Лечебница. Предметы `scalpel`, `syringe`, `shock`, `zelenka`, `bandage`, `drip`: `enabled` — пачка за время (`amount`, `0` — максимальная из комнаты), `resources` — сразу собрать всё, что есть (`POST /api/clan-hub/products/assemble`, число = `ingredientHave`). Между боями: сбор времени и сборка за ресурсы |
 
 ## `boss_drops.json`
 

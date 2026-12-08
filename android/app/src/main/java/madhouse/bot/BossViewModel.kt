@@ -23,6 +23,8 @@ import madhouse.bot.data.BossStore
 import madhouse.bot.data.BossUiState
 import madhouse.bot.data.DiceSettings
 import madhouse.bot.data.GlobalSettings
+import madhouse.bot.data.HospitalCraftPick
+import madhouse.bot.data.HospitalSnapshot
 import madhouse.bot.data.MutagenChestCard
 import madhouse.bot.data.PvpEnergy
 import madhouse.bot.data.PokerSettings
@@ -39,6 +41,7 @@ import madhouse.bot.engine.domain.PlayerCard
 import madhouse.bot.engine.domain.parseStatProgressFromMe
 import madhouse.bot.engine.domain.loadMutagenChests
 import madhouse.bot.engine.domain.logDice
+import madhouse.bot.engine.domain.publishHospital
 import madhouse.bot.engine.domain.logMutagen
 import madhouse.bot.engine.domain.logPoker
 import madhouse.bot.engine.network.GameApi
@@ -60,12 +63,14 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     private val scanningStashFlow = MutableStateFlow(false)
     private val scanningBossesFlow = MutableStateFlow(false)
     private val scanningGearFlow = MutableStateFlow(false)
+    private val scanningHospitalFlow = MutableStateFlow(false)
     private val toastFlow = MutableStateFlow<String?>(null)
 
     val scanningWorks: StateFlow<Boolean> = scanningWorksFlow
     val scanningStash: StateFlow<Boolean> = scanningStashFlow
     val scanningBosses: StateFlow<Boolean> = scanningBossesFlow
     val scanningGear: StateFlow<Boolean> = scanningGearFlow
+    val scanningHospital: StateFlow<Boolean> = scanningHospitalFlow
 
     val battle: StateFlow<BattleSnapshot> = EngineRuntime.bridge.battle
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BattleSnapshot())
@@ -116,6 +121,11 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     val pvpLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
         .map { rows -> rows.filter { it.first == LogChannel.Pvp }.map { it.second }.takeLast(40) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val hospitalLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
+        .map { rows -> rows.filter { it.first == LogChannel.Hospital }.map { it.second }.takeLast(40) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val hospital: StateFlow<HospitalSnapshot> = EngineRuntime.hospital.snapshot
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HospitalSnapshot())
     val sessionDrops: StateFlow<List<String>> = EngineRuntime.bridge.sessionDrops
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val player: StateFlow<PlayerCard> = EngineRuntime.player.card
@@ -219,6 +229,7 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
             statUpgrades = store.statUpgrades,
             statProgress = store.statProgress,
             pvpSettings = store.pvpSettings,
+            hospitalCraft = store.hospitalCraft,
             settings = store.settings,
             message = store.message,
             setup = setup ?: store.readSetupSnapshot(),
@@ -475,6 +486,37 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     fun setPvpSettings(value: PvpSettings) {
         store.setPvpSettings(value)
         _uiState.update { it.copy(pvpSettings = store.pvpSettings) }
+    }
+
+    fun setHospitalProduct(id: String, pick: HospitalCraftPick) {
+        store.setHospitalCraft(store.hospitalCraft.with(id, pick))
+        _uiState.update { it.copy(hospitalCraft = store.hospitalCraft) }
+    }
+
+    fun refreshHospital() {
+        if (scanningHospitalFlow.value) return
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            scanningHospitalFlow.value = true
+            try {
+                val token = BotEngine.freshToken(app)
+                if (token.isBlank()) {
+                    withContext(Dispatchers.Main) {
+                        toastFlow.value = "Нет сессии — импортируй ключ или Telegram"
+                    }
+                    return@launch
+                }
+                val api = GameApi(token, { BotEngine.renewToken(app) }, { false })
+                publishHospital(api.obj("GET", "/api/clan-hub/state"))
+                withContext(Dispatchers.Main) { toastFlow.value = "Комнаты лечебницы обновлены" }
+            } catch (error: Exception) {
+                withContext(Dispatchers.Main) {
+                    toastFlow.value = error.message ?: "Лечебницу не прочитал"
+                }
+            } finally {
+                scanningHospitalFlow.value = false
+            }
+        }
     }
 
     fun reloadStatProgress() {

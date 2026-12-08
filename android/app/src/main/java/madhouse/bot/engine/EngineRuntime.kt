@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import madhouse.bot.data.BattleParticipant
 import madhouse.bot.data.BattleSnapshot
 import madhouse.bot.data.CasinoCombo
+import madhouse.bot.data.HospitalSnapshot
 import madhouse.bot.data.MutagenChestCard
 import madhouse.bot.data.applyLeaderboardDamage
 import madhouse.bot.data.applySelfBattleStats
@@ -35,6 +36,7 @@ object EngineRuntime {
     val combat = CombatState()
     val chests = ChestState()
     val casino = CasinoState()
+    val hospital = HospitalState()
     val battlePanel = BattlePanelState()
 
     fun onEngineStarting() {
@@ -252,6 +254,15 @@ object EngineRuntime {
             val price = hub.optJSONObject("chipPurchase")?.optInt("unitPriceDollar", 0) ?: 0
             if (price > 0) _chipPrice.value = price
             if (hub.optJSONObject("wallet") != null) EngineRuntime.player.noteFight(hub)
+        }
+    }
+
+    class HospitalState {
+        private val _snapshot = MutableStateFlow(HospitalSnapshot())
+        val snapshot: StateFlow<HospitalSnapshot> = _snapshot.asStateFlow()
+
+        fun publish(next: HospitalSnapshot) {
+            _snapshot.value = next
         }
     }
 

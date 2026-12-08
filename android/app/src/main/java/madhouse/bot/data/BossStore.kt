@@ -55,6 +55,8 @@ class BossStore(private val context: Context) {
         private set
     var pvpSettings: PvpSettings = PvpSettings()
         private set
+    var hospitalCraft: HospitalCraftSettings = HospitalCraftSettings()
+        private set
     var settings: GlobalSettings = GlobalSettings()
         private set
     var message: String? = null
@@ -66,6 +68,7 @@ class BossStore(private val context: Context) {
         stashSets = worksGearRepo.loadStash()
         stashLinks = bossDbRepo.readStashLinks()
         val config = configRepo.read()
+        hospitalCraft = JsonConfig.parseHospitalCraft(config)
         val db = bossDbRepo.read()
         if (config == null && db == null) {
             rows = emptyList()
@@ -234,6 +237,11 @@ class BossStore(private val context: Context) {
     fun setStatUpgrades(next: StatUpgradeSettings) {
         statUpgrades = next
         configRepo.writeStatUpgrades(next)
+    }
+
+    fun setHospitalCraft(next: HospitalCraftSettings) {
+        hospitalCraft = next
+        configRepo.writeHospital(next)
     }
 
     fun setPvpSettings(next: PvpSettings) {

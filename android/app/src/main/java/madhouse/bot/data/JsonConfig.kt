@@ -71,6 +71,7 @@ object JsonConfig {
             poker = parsePokerSettings(root),
             statUpgrades = parseStatUpgrades(root),
             pvp = parsePvpSettings(root),
+            hospital = parseHospitalCraft(root),
         )
     }
 
@@ -130,6 +131,19 @@ object JsonConfig {
             aggression = yesFlag(stats?.opt("aggression"), default = true),
             rage = yesFlag(stats?.opt("rage")),
         )
+    }
+
+    fun parseHospitalCraft(root: JSONObject?): HospitalCraftSettings {
+        val node = root?.optJSONObject("hospital") ?: return HospitalCraftSettings()
+        val picks = hospitalCraftProducts.associate { spec ->
+            val row = node.optJSONObject(spec.id)
+            spec.id to HospitalCraftPick(
+                enabled = yesFlag(row?.opt("enabled")),
+                amount = (row?.optInt("amount", 0) ?: 0).coerceAtLeast(0),
+                resources = yesFlag(row?.opt("resources")),
+            )
+        }
+        return HospitalCraftSettings(picks)
     }
 
     fun parsePvpSettings(root: JSONObject): PvpSettings {

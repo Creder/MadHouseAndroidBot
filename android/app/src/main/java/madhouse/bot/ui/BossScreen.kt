@@ -46,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -54,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -95,6 +97,7 @@ import madhouse.bot.ui.settings.TelegramLoginDialog
 import madhouse.bot.ui.tabs.CharacterTab
 import madhouse.bot.ui.tabs.CasinoTab
 import madhouse.bot.ui.tabs.GearTab
+import madhouse.bot.ui.tabs.HospitalCraftTab
 import madhouse.bot.ui.tabs.MutagenTab
 import madhouse.bot.ui.tabs.PvpTab
 import madhouse.bot.ui.tabs.SessionDropTab
@@ -128,6 +131,9 @@ fun BossScreen(viewModel: BossViewModel) {
     val pvpLog by viewModel.pvpLog.collectAsStateWithLifecycle()
     val pvpEnergy by viewModel.pvpEnergy.collectAsStateWithLifecycle()
     val sessionDrops by viewModel.sessionDrops.collectAsStateWithLifecycle()
+    val hospital by viewModel.hospital.collectAsStateWithLifecycle()
+    val hospitalLog by viewModel.hospitalLog.collectAsStateWithLifecycle()
+    val scanningHospital by viewModel.scanningHospital.collectAsStateWithLifecycle()
     val engineRunning by viewModel.engineRunning.collectAsStateWithLifecycle()
     val engineActivity by viewModel.engineActivity.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
@@ -159,12 +165,15 @@ fun BossScreen(viewModel: BossViewModel) {
     ) { _ -> }
 
     val floorExpanded = remember { mutableStateMapOf<Int, Boolean>() }
+    var section by remember { mutableIntStateOf(0) }
     val pagerState = rememberPagerState(pageCount = { 9 })
+    val hospitalPager = rememberPagerState(pageCount = { 1 })
     val scope = rememberCoroutineScope()
     val pages = listOf(
         "Персонаж", "Боссы", "Работенка", "Прокачка", "Заначки",
         "Катализаторы", "Казино", "PVP", "Дроп",
     )
+    val hospitalPages = listOf("Создание")
 
     Scaffold(
         topBar = {
@@ -188,19 +197,43 @@ fun BossScreen(viewModel: BossViewModel) {
                         }
                     },
                 )
-                ScrollableTabRow(selectedTabIndex = pagerState.currentPage, edgePadding = 8.dp) {
-                    pages.forEachIndexed { index, title ->
-                        Tab(
-                            selected = pagerState.currentPage == index,
-                            onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                            text = { Text(title) },
-                        )
+                TabRow(selectedTabIndex = section) {
+                    Tab(
+                        selected = section == 0,
+                        onClick = { section = 0 },
+                        text = { Text("Игра") },
+                    )
+                    Tab(
+                        selected = section == 1,
+                        onClick = { section = 1 },
+                        text = { Text("Лечебница") },
+                    )
+                }
+                if (section == 0) {
+                    ScrollableTabRow(selectedTabIndex = pagerState.currentPage, edgePadding = 8.dp) {
+                        pages.forEachIndexed { index, title ->
+                            Tab(
+                                selected = pagerState.currentPage == index,
+                                onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+                                text = { Text(title) },
+                            )
+                        }
+                    }
+                } else {
+                    ScrollableTabRow(selectedTabIndex = hospitalPager.currentPage, edgePadding = 8.dp) {
+                        hospitalPages.forEachIndexed { index, title ->
+                            Tab(
+                                selected = hospitalPager.currentPage == index,
+                                onClick = { scope.launch { hospitalPager.animateScrollToPage(index) } },
+                                text = { Text(title) },
+                            )
+                        }
                     }
                 }
             }
         },
         bottomBar = {
-            if (pagerState.currentPage == 1) {
+            if (section == 0 && pagerState.currentPage == 1) {
                 BattleBar(
                     battle = battle,
                     myNickname = player.nickname,
@@ -210,7 +243,25 @@ fun BossScreen(viewModel: BossViewModel) {
             }
         },
     ) { padding ->
-        HorizontalPager(
+        if (section == 1) {
+            HorizontalPager(
+                state = hospitalPager,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) { page ->
+                when (page) {
+                    else -> HospitalCraftTab(
+                        settings = ui.hospitalCraft,
+                        snapshot = hospital,
+                        log = hospitalLog,
+                        refreshing = scanningHospital,
+                        onRefresh = { viewModel.refreshHospital() },
+                        onPick = viewModel::setHospitalProduct,
+                    )
+                }
+            }
+        } else HorizontalPager(
             state = pagerState,
             modifier = Modifier
                 .fillMaxSize()

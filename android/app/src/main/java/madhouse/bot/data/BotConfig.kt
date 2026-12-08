@@ -50,6 +50,7 @@ data class Settings(
     val poker: PokerSettings = PokerSettings(),
     val statUpgrades: StatUpgradeSettings = StatUpgradeSettings(),
     val pvp: PvpSettings = PvpSettings(),
+    val hospital: HospitalCraftSettings = HospitalCraftSettings(),
 )
 
 data class BossPick(val name: String, val stop: String, val approach: String, val invite: String)
