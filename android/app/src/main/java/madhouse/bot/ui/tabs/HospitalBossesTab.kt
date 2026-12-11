@@ -59,6 +59,7 @@ fun HospitalBossesTab(
     onRefresh: () -> Unit,
     onFight: (Int) -> Unit,
     onPick: (Int, HospitalBossPick) -> Unit,
+    fightLine: String = "",
 ) {
     var edited by remember { mutableStateOf<HospitalBossView?>(null) }
     val scalpels = snapshot.productCount("scalpel")
@@ -81,6 +82,14 @@ fun HospitalBossesTab(
             normalizeHospitalDamage(settings.damagePercent).toString(),
         ) { code ->
             onFight(code.toIntOrNull() ?: 3)
+        }
+        if (fightLine.isNotBlank()) {
+            Text(
+                fightLine,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
         }
         Text(
             if (snapshot.loaded) {

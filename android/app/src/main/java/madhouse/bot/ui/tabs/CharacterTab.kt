@@ -29,7 +29,6 @@ fun CharacterTab(
     running: Boolean,
     engineRunning: Boolean,
     engineActivity: String,
-    hospitalFight: String = "",
     onStart: () -> Unit,
     onStop: () -> Unit,
 ) {
@@ -72,10 +71,6 @@ fun CharacterTab(
                         else -> "работает"
                     },
                 )
-                if (hospitalFight.isNotBlank()) {
-                    append(" · ")
-                    append(hospitalFight)
-                }
             },
             style = MaterialTheme.typography.bodySmall,
         )

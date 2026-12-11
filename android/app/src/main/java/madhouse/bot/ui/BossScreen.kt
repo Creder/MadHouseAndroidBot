@@ -195,15 +195,6 @@ fun BossScreen(viewModel: BossViewModel) {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (hospitalFight.isNotBlank()) {
-                                Text(
-                                    hospitalFight,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                         }
                     },
                     actions = {
@@ -291,13 +282,9 @@ fun BossScreen(viewModel: BossViewModel) {
                         onRefresh = { viewModel.scanHospitalBosses() },
                         onFight = viewModel::setHospitalFight,
                         onPick = viewModel::setHospitalBoss,
+                        fightLine = hospitalFight,
                     )
-                    else -> HospitalLootTab(
-                        catalog = hospitalBosses,
-                        drops = hospitalDrops,
-                        refreshing = scanningHospital,
-                        onRefresh = { viewModel.scanHospitalBosses() },
-                    )
+                    else -> HospitalLootTab(hospitalDrops)
                 }
             }
         } else HorizontalPager(
@@ -313,7 +300,6 @@ fun BossScreen(viewModel: BossViewModel) {
                     running = running,
                     engineRunning = engineRunning,
                     engineActivity = engineActivity,
-                    hospitalFight = hospitalFight,
                     onStart = {
                         if (Build.VERSION.SDK_INT >= 33 &&
                             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
