@@ -6,6 +6,8 @@ import madhouse.bot.data.GlobalSettings
 import madhouse.bot.data.HospitalCraftSettings
 import madhouse.bot.data.hospitalCraftProducts
 import madhouse.bot.data.hospitalCrewUnlockLevels
+import madhouse.bot.data.normalizeHospitalDamage
+import madhouse.bot.data.normalizeStop
 import madhouse.bot.data.JsonConfig
 import madhouse.bot.data.JsonFiles
 import madhouse.bot.data.normalizeMedkitCurrency
@@ -149,6 +151,22 @@ class ConfigRepository(filesDir: File) {
                 )
             }
             node.put("crews", crews)
+            val fights = JSONObject()
+                .put("damagePercent", normalizeHospitalDamage(next.fights.damagePercent))
+            val bosses = JSONObject()
+            for ((id, pick) in next.fights.bosses.toSortedMap()) {
+                val invite = if (pick.invite == "all" || pick.invite == "clan") pick.invite else "none"
+                bosses.put(
+                    id.toString(),
+                    JSONObject()
+                        .put("enabled", JsonConfig.yesNo(pick.enabled))
+                        .put("approach", if (pick.approach == "solo") "solo" else "invites")
+                        .put("invite", invite)
+                        .put("stop", normalizeStop(pick.stop)),
+                )
+            }
+            fights.put("bosses", bosses)
+            node.put("fights", fights)
             root.put("hospital", node)
         }
     }

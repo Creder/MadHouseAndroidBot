@@ -1,0 +1,520 @@
+package madhouse.bot.engine.domain
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import madhouse.bot.data.BotConfig
+import madhouse.bot.data.HospitalBossCatalog
+import madhouse.bot.data.HospitalBossView
+import madhouse.bot.data.HospitalCraftSettings
+import madhouse.bot.data.HospitalSnapshot
+import madhouse.bot.data.cleanText
+import madhouse.bot.data.hospitalLootName
+import madhouse.bot.data.hospitalTitle
+import madhouse.bot.data.JsonConfig
+import madhouse.bot.data.JsonFiles
+import madhouse.bot.data.normalizeHospitalDamage
+import madhouse.bot.data.parseHospitalBossCatalog
+import madhouse.bot.data.parseHospitalSnapshot
+import madhouse.bot.data.productCount
+import madhouse.bot.data.weaponStock
+import madhouse.bot.engine.EngineRuntime
+import madhouse.bot.engine.network.ApiError
+import madhouse.bot.engine.network.GameApi
+import madhouse.bot.engine.network.Stopped
+import madhouse.bot.engine.network.op
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.time.Instant
+import kotlin.math.ceil
+
+private val fallbackWeaponDamage = mapOf("scalpel" to 200, "syringe" to 505, "shock" to 700)
+private const val strikePauseMs = 4_000L
+private const val rateLimitPauseMs = 6_000L
+private val healOrder = listOf("drip", "bandage", "zelenka")
+private const val minJoinMillis = 180_000L
+private const val healthMargin = 0.05
+
+/**
+ * Бои лечебницы идут своей корутиной и не ждут очередь основной игры.
+ * Поток вызывает [run] и крутит его, пока бот не остановлен.
+ */
+class HospitalFightLoop(
+    private val filesDir: File,
+    private val stopped: () -> Boolean,
+) {
+    private var waitCollect = false
+    private var stockFloor = 0
+
+    suspend fun run(api: GameApi) {
+        var cursor = 0
+        var gateNote = ""
+        while (!stopped()) {
+            try {
+                cursor = turn(api, cursor, gateNote).let { (next, note) ->
+                    gateNote = note
+                    next
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Stopped) {
+                break
+            } catch (error: Exception) {
+                logHospital("бой: ${error.message ?: error.javaClass.simpleName}")
+                delay(8_000)
+            }
+        }
+    }
+
+    private suspend fun turn(api: GameApi, cursor: Int, gateNote: String): Pair<Int, String> {
+        val settings = loadSettings()
+        val queuedIds = settings.fights.bosses.filterValues { it.enabled }.keys
+        if (queuedIds.isEmpty()) {
+            delay(15_000)
+            return cursor to gateNote
+        }
+        val state = readState(api)
+        val stock = state.weaponStock()
+        if (waitCollect && stock <= stockFloor) {
+            val note = "Оружия $stock, жду следующий сбор"
+            if (note != gateNote) logHospital(note)
+            delay(20_000)
+            return cursor to note
+        }
+        if (waitCollect) {
+            waitCollect = false
+            logHospital("Сбор пришёл, оружия $stock")
+        }
+        val catalog = loadHospitalBosses(api)
+        publishHospitalBosses(catalog)
+        val queued = catalog.floors.flatMap { it.bosses }.filter { settings.fights.boss(it.id).enabled }
+        if (queued.isEmpty()) {
+            delay(15_000)
+            return cursor to ""
+        }
+        val open = queued.filter { boss ->
+            val pick = settings.fights.boss(boss.id)
+            !skipFinished(boss, pick.stop) && boss.isOpen
+        }
+        if (open.isEmpty()) {
+            delay(15_000)
+            return cursor to ""
+        }
+        val percent = normalizeHospitalDamage(settings.fights.damagePercent)
+        val active = fightOf(api.obj("GET", "/api/clan-hub/fights/current"))
+        if (active != null && active.optString("status") == "active") {
+            play(api, active, percent)
+            return cursor to ""
+        }
+        val invites = api.obj("GET", "/api/clan-hub/fights/invitations").optJSONArray("invitations")
+        for (boss in open) {
+            if (stopped()) throw Stopped()
+            val offer = acceptableInvite(invites, boss, percent) ?: continue
+            val maxHealth = offer.optInt("bossMaxHealth", boss.health)
+            if (!canCover(state, maxHealth, percent)) continue
+            logHospital("${boss.name}: вход, HP ${offer.optInt("bossHealth")}/$maxHealth")
+            val joined = postFight(
+                api,
+                "/api/clan-hub/fights/${offer.optString("fightId")}/join",
+                JSONObject().put("operationId", op("hub-join")),
+            )
+            val fight = fightOf(joined)
+            if (fight == null) {
+                logHospital("${boss.name}: не вошёл: ${joined.optString("error").ifBlank { "нет боя" }}")
+                continue
+            }
+            play(api, fight, percent)
+            return cursor to ""
+        }
+        val note = coverageNote(state, open, percent)
+        if (note != gateNote) logHospital(note)
+        delay(if (needsScalpels(state, open, percent)) 20_000 else 12_000)
+        return cursor to note
+    }
+
+    private suspend fun play(api: GameApi, seed: JSONObject, percent: Int) {
+        var fight = seed
+        val bossId = fight.optInt("bossId")
+        val name = fight.optString("bossName").ifBlank { catalogName(bossId) }.ifBlank { "босс $bossId" }
+        var dry = false
+        var quota = false
+        try {
+        while (!stopped()) {
+            publishHospitalFight(fight, name)
+            val status = fight.optString("status")
+            if (status.isNotBlank() && status != "active") {
+                finish(api, fight, name, bossId)
+                return
+            }
+            if (!quota && quotaReached(fight, percent)) {
+                val dealt = dealtOf(fight)
+                val max = bossMaxOf(fight)
+                logHospital("$name: $percent% есть, $dealt из $max, дальше не бью")
+                quota = true
+            }
+            if (quota) {
+                delay(5_000)
+                fight = refresh(api, fight) ?: return
+                continue
+            }
+            if (needsHeal(fight)) {
+                val healed = heal(api, fight)
+                if (healed != null) {
+                    fight = healed
+                    delay(strikePauseMs)
+                    continue
+                }
+                if (isDown(fight)) {
+                    delay(2_000)
+                    fight = refresh(api, fight) ?: return
+                    continue
+                }
+            }
+            val weapon = cheapestWeapon(fight)
+            if (weapon == null) {
+                if (!dry) {
+                    logHospital("$name: оружие кончилось на ${dealtOf(fight)}, досматриваю бой")
+                    markDry(api)
+                    dry = true
+                }
+                delay(5_000)
+                fight = refresh(api, fight) ?: return
+                continue
+            }
+            val struck = strike(api, fight, weapon)
+            if (struck == null) {
+                delay(rateLimitPauseMs)
+                fight = refresh(api, fight) ?: return
+                continue
+            }
+            fight = struck
+            delay(strikePauseMs)
+        }
+        } finally {
+            EngineRuntime.hospital.clearFight()
+        }
+    }
+
+    private fun markDry(api: GameApi) {
+        val left = try {
+            readState(api).weaponStock()
+        } catch (_: Exception) {
+            0
+        }
+        if (left > 0) return
+        waitCollect = true
+        stockFloor = 0
+    }
+
+    private fun finish(api: GameApi, fight: JSONObject, name: String, bossId: Int) {
+        val status = fight.optString("status")
+        val cards = cardsOf(api, fight)
+        if (cards == null || cards.length() == 0) {
+            logHospital("$name: бой $status, карточек нет")
+        } else {
+            val lines = (0 until cards.length()).mapNotNull { index ->
+                cards.optJSONObject(index)?.let { cardLine(it) }
+            }
+            logHospital("$name: $status, ${lines.joinToString("; ")}")
+            lines.filter { isUniqueDrop(it) }.forEach { line ->
+                val text = "$name: $line"
+                EngineRuntime.bridge.postHospitalDrop(text)
+                EngineRuntime.bridge.postUniqueDropAlert(text)
+            }
+        }
+        val catalog = loadHospitalBosses(api)
+        publishHospitalBosses(catalog)
+        val boss = catalog.floors.flatMap { it.bosses }.find { it.id == bossId }
+        if (boss != null && boss.allUniqueCollected() && loadSettings().fights.boss(bossId).stop != "never") {
+            disarm(bossId)
+            logHospital("$name: уникальный лут собран, снял с очереди")
+        }
+    }
+
+    private fun skipFinished(boss: HospitalBossView, stop: String): Boolean {
+        if (stop == "never" || !boss.allUniqueCollected()) return false
+        disarm(boss.id)
+        logHospital("${boss.name}: уникальный лут собран, снял с очереди")
+        return true
+    }
+
+    private fun disarm(id: Int) {
+        val file = File(filesDir, BotConfig.FILE_NAME)
+        val root = try {
+            if (!file.isFile) return
+            JSONObject(file.readText(Charsets.UTF_8))
+        } catch (_: Exception) {
+            return
+        }
+        val row = root.optJSONObject("hospital")
+            ?.optJSONObject("fights")
+            ?.optJSONObject("bosses")
+            ?.optJSONObject(id.toString())
+            ?: return
+        if (!JsonConfig.yesFlag(row.opt("enabled"))) return
+        row.put("enabled", "no")
+        JsonFiles.writeJson(file, root)
+    }
+
+    private fun strike(api: GameApi, fight: JSONObject, weaponId: String): JSONObject? {
+        val id = fight.optString("fightId")
+        if (id.isBlank()) return null
+        return try {
+            val response = api.obj(
+                "POST",
+                "/api/clan-hub/fights/$id/strike",
+                JSONObject()
+                    .put("operationId", op("hub-strike"))
+                    .put("weaponId", weaponId)
+                    .put("dose", 1),
+            )
+            if (response.opt("success") == false) {
+                logHospital("удар не прошёл: ${response.optString("error").ifBlank { "отказ" }}")
+                response.optJSONObject("fight") ?: fight
+            } else {
+                response.optJSONObject("fight") ?: fight
+            }
+        } catch (error: ApiError) {
+            if (error.status == 429) null else throw error
+        }
+    }
+
+    private fun heal(api: GameApi, fight: JSONObject): JSONObject? {
+        val id = fight.optString("fightId")
+        val chosen = strongestMedicine(selfOf(fight)?.optJSONObject("arsenal")?.optJSONArray("medicines"))
+        if (chosen == null || id.isBlank()) return null
+        return try {
+            val response = api.obj(
+                "POST",
+                "/api/clan-hub/fights/$id/heal",
+                JSONObject().put("operationId", op("hub-heal")).put("medicineId", chosen),
+            )
+            if (response.opt("success") == false) {
+                null
+            } else {
+                logHospital("лечусь: ${hospitalTitle(chosen)}")
+                response.optJSONObject("fight")
+            }
+        } catch (_: ApiError) {
+            null
+        }
+    }
+
+    private fun refresh(api: GameApi, fight: JSONObject): JSONObject? {
+        val id = fight.optString("fightId")
+        if (id.isBlank()) return null
+        return fightOf(api.obj("GET", "/api/clan-hub/fights/$id")) ?: fightOf(api.obj("GET", "/api/clan-hub/fights/current"))
+    }
+
+    private fun cardsOf(api: GameApi, fight: JSONObject): JSONArray? {
+        fight.optJSONObject("result")?.optJSONArray("cards")?.let { return it }
+        val id = fight.optString("fightId")
+        if (id.isBlank()) return null
+        val payload = try {
+            api.obj("GET", "/api/clan-hub/fights/$id/result")
+        } catch (_: Exception) {
+            return null
+        }
+        return payload.optJSONObject("result")?.optJSONArray("cards") ?: payload.optJSONArray("cards")
+    }
+
+    private fun postFight(api: GameApi, path: String, body: JSONObject): JSONObject =
+        try {
+            api.obj("POST", path, body)
+        } catch (error: ApiError) {
+            (error.payload as? JSONObject) ?: JSONObject().put("success", false).put("error", error.message)
+        }
+
+    private fun readState(api: GameApi): HospitalSnapshot {
+        val state = api.obj("GET", "/api/clan-hub/state")
+        publishHospital(state)
+        return parseHospitalSnapshot(state)
+    }
+
+    private fun loadSettings(): HospitalCraftSettings {
+        val file = File(filesDir, BotConfig.FILE_NAME)
+        val root = if (!file.isFile) JSONObject() else JSONObject(file.readText(Charsets.UTF_8))
+        return JsonConfig.parseHospitalCraft(root)
+    }
+
+    private fun catalogName(bossId: Int): String =
+        EngineRuntime.hospital.bosses.value.floors.flatMap { it.bosses }.find { it.id == bossId }?.name.orEmpty()
+}
+
+fun loadHospitalBosses(api: GameApi): HospitalBossCatalog {
+    val first = api.obj("GET", "/api/clan-hub/bosses", query = "floor=1")
+    val open = first.optInt("openFloor", 1).coerceIn(1, 8)
+    val pages = mutableListOf(first)
+    for (floor in 2..open) {
+        pages.add(api.obj("GET", "/api/clan-hub/bosses", query = "floor=$floor"))
+    }
+    return parseHospitalBossCatalog(pages)
+}
+
+fun publishHospitalBosses(catalog: HospitalBossCatalog) {
+    EngineRuntime.hospital.publishBosses(catalog)
+}
+
+private fun weaponDamage(state: HospitalSnapshot, id: String): Int {
+    val live = state.products.find { it.id == id }?.damage ?: 0
+    return if (live > 0) live else fallbackWeaponDamage[id] ?: 0
+}
+
+private fun damageNeeded(bossHealth: Int, percent: Int): Int {
+    if (bossHealth <= 0) return Int.MAX_VALUE
+    return ceil(bossHealth * percent / 100.0).toInt().coerceAtLeast(1)
+}
+
+private fun stockDamage(state: HospitalSnapshot): Int =
+    listOf("scalpel", "syringe", "shock").sumOf { id ->
+        state.productCount(id) * weaponDamage(state, id)
+    }
+
+private fun canCover(state: HospitalSnapshot, bossHealth: Int, percent: Int): Boolean {
+    if (bossHealth <= 0) return false
+    return stockDamage(state) >= damageNeeded(bossHealth, percent)
+}
+
+private fun needsScalpels(state: HospitalSnapshot, bosses: List<HospitalBossView>, percent: Int): Boolean =
+    bosses.none { canCover(state, it.health, percent) }
+
+private fun coverageNote(state: HospitalSnapshot, bosses: List<HospitalBossView>, percent: Int): String {
+    val cheapest = bosses.minByOrNull { damageNeeded(it.health, percent) } ?: return "Жду оружие"
+    val need = damageNeeded(cheapest.health, percent)
+    val have = stockDamage(state)
+    if (have >= need) return "Подходящих приглашений нет"
+    return "Жду оружие: урона $have из $need на ${cheapest.name}"
+}
+
+private fun acceptableInvite(invites: JSONArray?, boss: HospitalBossView, percent: Int): JSONObject? {
+    if (invites == null) return null
+    var best: JSONObject? = null
+    var bestShare = -1.0
+    val now = System.currentTimeMillis()
+    for (index in 0 until invites.length()) {
+        val row = invites.optJSONObject(index) ?: continue
+        if (row.optInt("bossId") != boss.id) continue
+        if (row.optBoolean("isBossOpen") == false) continue
+        val maxFighters = row.optInt("maxFighters", 15)
+        if (row.optInt("fighters", 0) >= maxFighters) continue
+        val maxHealth = row.optInt("bossMaxHealth", 0)
+        val health = row.optInt("bossHealth", 0)
+        if (maxHealth <= 0) continue
+        val share = health.toDouble() / maxHealth
+        if (share + 0.0001 < percent / 100.0 + healthMargin) continue
+        val ends = try {
+            Instant.parse(row.optString("endsAt")).toEpochMilli()
+        } catch (_: Exception) {
+            continue
+        }
+        if (ends - now < minJoinMillis) continue
+        if (share > bestShare) {
+            best = row
+            bestShare = share
+        }
+    }
+    return best
+}
+
+private fun fightOf(payload: JSONObject?): JSONObject? {
+    if (payload == null) return null
+    val wrapped = payload.optJSONObject("fight")
+    if (wrapped != null && wrapped.optString("fightId").isNotBlank()) return wrapped
+    if (payload.optString("fightId").isNotBlank()) return payload
+    return null
+}
+
+private fun selfOf(fight: JSONObject): JSONObject? = fight.optJSONObject("self")
+
+private fun dealtOf(fight: JSONObject): Int = selfOf(fight)?.optInt("damage", 0) ?: 0
+
+private fun bossMaxOf(fight: JSONObject): Int {
+    val nested = fight.optJSONObject("boss")?.optInt("maxHealth", 0) ?: 0
+    if (nested > 0) return nested
+    return fight.optInt("bossMaxHealth", 0)
+}
+
+private fun quotaReached(fight: JSONObject, percent: Int): Boolean {
+    val max = bossMaxOf(fight)
+    if (max <= 0) return false
+    val need = ceil(max * percent / 100.0).toInt()
+    return dealtOf(fight) >= need
+}
+
+private fun cheapestWeapon(fight: JSONObject): String? {
+    val weapons = selfOf(fight)?.optJSONObject("arsenal")?.optJSONArray("weapons") ?: return null
+    var bestId = ""
+    var bestDamage = Int.MAX_VALUE
+    for (index in 0 until weapons.length()) {
+        val row = weapons.optJSONObject(index) ?: continue
+        if (row.optInt("count", 0) <= 0) continue
+        val damage = row.optInt("damage", 0)
+        if (damage in 1 until bestDamage) {
+            bestDamage = damage
+            bestId = row.optString("id")
+        }
+    }
+    return bestId.ifBlank { null }
+}
+
+private fun strongestMedicine(medicine: JSONArray?): String? {
+    if (medicine == null) return null
+    val have = mutableSetOf<String>()
+    for (index in 0 until medicine.length()) {
+        val row = medicine.optJSONObject(index) ?: continue
+        if (row.optInt("count", 0) > 0) have += row.optString("id")
+    }
+    return healOrder.firstOrNull { it in have }
+}
+
+private fun selfHealth(fight: JSONObject): Pair<Int, Int>? {
+    val self = selfOf(fight) ?: return null
+    val maxHealth = self.optInt("maxHealth", 0)
+    if (maxHealth <= 0) return null
+    return self.optInt("health", 0) to maxHealth
+}
+
+private fun isDown(fight: JSONObject): Boolean {
+    val (health, _) = selfHealth(fight) ?: return false
+    return health <= 0
+}
+
+private fun needsHeal(fight: JSONObject): Boolean {
+    val (health, maxHealth) = selfHealth(fight) ?: return false
+    return health <= 0 || health * 100 < maxHealth * 35
+}
+
+private fun publishHospitalFight(fight: JSONObject, name: String) {
+    val hp = bossHpOf(fight)
+    val max = bossMaxOf(fight)
+    val hpText = if (max > 0) "${groupHp(hp)}/${groupHp(max)}" else groupHp(hp)
+    EngineRuntime.hospital.publishFight("Лечебница · $name · $hpText")
+}
+
+private fun bossHpOf(fight: JSONObject): Int {
+    val boss = fight.optJSONObject("boss")
+    if (boss != null && boss.has("health")) return boss.optInt("health", 0).coerceAtLeast(0)
+    if (fight.has("bossHealth")) return fight.optInt("bossHealth", 0).coerceAtLeast(0)
+    return 0
+}
+
+private fun groupHp(value: Int): String =
+    value.toString().reversed().chunked(3).joinToString(" ").reversed()
+
+private fun isUniqueDrop(line: String): Boolean =
+    line.startsWith("кусок ") || line.startsWith("тату ") || line.startsWith("трофей")
+
+private fun cardLine(card: JSONObject): String {
+    val piece = card.optJSONObject("piece")
+    if (piece != null) {
+        val name = piece.cleanText("name").ifBlank { piece.cleanText("type") }.ifBlank { "вещь" }
+        val prefix = if (piece.cleanText("type").contains("ornament")) "тату" else "кусок"
+        return "$prefix $name"
+    }
+    val amount = card.optInt("amount", 0)
+    val title = card.cleanText("name").ifBlank {
+        hospitalLootName(card.cleanText("productId"), card.optInt("resourceId", 0))
+    }
+    val count = if (amount > 0) " ×$amount" else ""
+    return if (card.cleanText("kind") == "trophy") "трофей $title$count" else "$title$count"
+}

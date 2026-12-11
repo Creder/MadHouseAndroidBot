@@ -1,13 +1,23 @@
 package madhouse.bot.engine
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import madhouse.bot.auth.TelegramAuth
 import madhouse.bot.auth.readToken
 import madhouse.bot.auth.tokenFile
+import madhouse.bot.engine.domain.HospitalFightLoop
+import madhouse.bot.engine.domain.logHospital
 import madhouse.bot.engine.loop.BossRunner
+import madhouse.bot.engine.network.GameApi
 import madhouse.bot.engine.network.tokenFresh
 
 object BotEngine {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     @Volatile
     private var runner: BossRunner? = null
     private var thread: Thread? = null
@@ -33,7 +43,22 @@ object BotEngine {
                     return@Thread
                 }
                 EngineRuntime.bridge.postLog("Main", "Ключ есть, стартую движок…")
-                worker.run(token)
+                val fightApi = GameApi(token, { renewToken(app) }, { worker.stop })
+                val fights = scope.launch {
+                    try {
+                        HospitalFightLoop(app.filesDir) { worker.stop }.run(fightApi)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Throwable) {
+                        logHospital("бой остановился: ${error.message ?: error.javaClass.simpleName}")
+                    }
+                }
+                try {
+                    worker.run(token)
+                } finally {
+                    worker.stop = true
+                    fights.cancel()
+                }
             } catch (error: Throwable) {
                 EngineRuntime.bridge.postLog(
                     "Main",

@@ -125,7 +125,8 @@ class BotService : Service() {
             combine(
                 EngineRuntime.bridge.activity,
                 EngineRuntime.bridge.engineRunning,
-            ) { activity, engineRunning -> statusLine(engineRunning, activity) }
+                EngineRuntime.hospital.fightStatus,
+            ) { activity, engineRunning, hospital -> statusLine(engineRunning, activity, hospital) }
                 .collect { line -> pushHeldNotification(line) }
         }
     }
@@ -157,10 +158,13 @@ class BotService : Service() {
     }
 
     private fun notification(line: String): Notification {
+        val rows = line.split('\n')
+        val collapsed = if (rows.size > 1) rows.last() else line
         return NotificationCompat.Builder(this, FIGHT_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_bot)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(line)
+            .setContentText(collapsed)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(line))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -176,13 +180,16 @@ class BotService : Service() {
     private fun statusLine(
         engineRunning: Boolean = EngineRuntime.bridge.engineRunning.value,
         activity: String = EngineRuntime.bridge.activity.value,
+        hospital: String = EngineRuntime.hospital.fightStatus.value,
     ): String {
         val detail = activity.trim()
-        return when {
+        val main = when {
             engineRunning && detail.isNotBlank() && detail != "Стоит" -> detail
             engineRunning -> "Работает"
             else -> "Служба включена"
         }
+        val extra = hospital.trim()
+        return if (extra.isBlank()) main else "$main\n$extra"
     }
 
     private fun notifyStatus(title: String, text: String) {

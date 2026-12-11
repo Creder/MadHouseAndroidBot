@@ -152,7 +152,29 @@ object JsonConfig {
                 durationMs = row?.optLong("durationMs", 0L)?.coerceAtLeast(0L) ?: 0L,
             )
         }
-        return HospitalCraftSettings(picks, crews)
+        return HospitalCraftSettings(picks, crews, parseHospitalFights(node.optJSONObject("fights")))
+    }
+
+    fun parseHospitalFights(node: JSONObject?): HospitalFightSettings {
+        val damage = normalizeHospitalDamage(node?.optInt("damagePercent", 3) ?: 3)
+        val bossesNode = node?.optJSONObject("bosses")
+        val bosses = mutableMapOf<Int, HospitalBossPick>()
+        if (bossesNode != null) {
+            val keys = bossesNode.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val id = key.toIntOrNull() ?: continue
+                val row = bossesNode.optJSONObject(key) ?: continue
+                val invite = row.optString("invite", "none")
+                bosses[id] = HospitalBossPick(
+                    enabled = yesFlag(row.opt("enabled")),
+                    approach = if (row.optString("approach") == "solo") "solo" else "invites",
+                    invite = if (invite == "all" || invite == "clan") invite else "none",
+                    stop = normalizeStop(row.optString("stop", "unique_drops")),
+                )
+            }
+        }
+        return HospitalFightSettings(damage, bosses)
     }
 
     fun parsePvpSettings(root: JSONObject): PvpSettings {

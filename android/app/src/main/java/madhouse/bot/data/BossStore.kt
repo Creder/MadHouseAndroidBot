@@ -57,6 +57,7 @@ class BossStore(private val context: Context) {
         private set
     var hospitalCraft: HospitalCraftSettings = HospitalCraftSettings()
         private set
+    private var hospitalStamp = -1L
     var settings: GlobalSettings = GlobalSettings()
         private set
     var message: String? = null
@@ -69,6 +70,7 @@ class BossStore(private val context: Context) {
         stashLinks = bossDbRepo.readStashLinks()
         val config = configRepo.read()
         hospitalCraft = JsonConfig.parseHospitalCraft(config)
+        hospitalStamp = File(context.filesDir, BotConfig.FILE_NAME).lastModified()
         val db = bossDbRepo.read()
         if (config == null && db == null) {
             rows = emptyList()
@@ -242,6 +244,18 @@ class BossStore(private val context: Context) {
     fun setHospitalCraft(next: HospitalCraftSettings) {
         hospitalCraft = next
         configRepo.writeHospital(next)
+        hospitalStamp = File(context.filesDir, BotConfig.FILE_NAME).lastModified()
+    }
+
+    fun refreshHospitalCraft(): Boolean {
+        val file = File(context.filesDir, BotConfig.FILE_NAME)
+        val stamp = if (file.isFile) file.lastModified() else 0L
+        if (stamp == hospitalStamp) return false
+        hospitalStamp = stamp
+        val next = JsonConfig.parseHospitalCraft(configRepo.read())
+        if (next == hospitalCraft) return false
+        hospitalCraft = next
+        return true
     }
 
     fun setPvpSettings(next: PvpSettings) {

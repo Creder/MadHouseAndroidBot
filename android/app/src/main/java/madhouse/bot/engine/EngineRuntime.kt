@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import madhouse.bot.data.BattleParticipant
 import madhouse.bot.data.BattleSnapshot
 import madhouse.bot.data.CasinoCombo
+import madhouse.bot.data.HospitalBossCatalog
 import madhouse.bot.data.HospitalSnapshot
 import madhouse.bot.data.MutagenChestCard
 import madhouse.bot.data.applyLeaderboardDamage
@@ -42,11 +43,14 @@ object EngineRuntime {
     fun onEngineStarting() {
         bridge.clearHaltAlert()
         bridge.clearSessionDrops()
+        bridge.clearHospitalDrops()
+        hospital.clearFight()
         bridge.postActivity("Запуск…")
     }
 
     fun onEngineStopped() {
         battlePanel.clear()
+        hospital.clearFight()
         bridge.postRunning(false)
         bridge.postActivity("Стоит")
     }
@@ -57,6 +61,7 @@ object EngineRuntime {
         private val _battle = MutableStateFlow(BattleSnapshot())
         private val _engineRunning = MutableStateFlow(false)
         private val _sessionDrops = MutableStateFlow<List<String>>(emptyList())
+        private val _hospitalDrops = MutableStateFlow<List<String>>(emptyList())
         private val _dropsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         private val _activity = MutableStateFlow("Стоит")
         private val uniqueDropListeners = CopyOnWriteArrayList<(String) -> Unit>()
@@ -70,6 +75,7 @@ object EngineRuntime {
         val battle: StateFlow<BattleSnapshot> = _battle.asStateFlow()
         val engineRunning: StateFlow<Boolean> = _engineRunning.asStateFlow()
         val sessionDrops: StateFlow<List<String>> = _sessionDrops.asStateFlow()
+        val hospitalDrops: StateFlow<List<String>> = _hospitalDrops.asStateFlow()
         val activity: StateFlow<String> = _activity.asStateFlow()
         val dropsChanged: SharedFlow<Unit> = _dropsChanged.asSharedFlow()
 
@@ -153,6 +159,18 @@ object EngineRuntime {
         fun clearSessionDrops() {
             val clear = { _sessionDrops.value = emptyList() }
             if (Looper.myLooper() == Looper.getMainLooper()) clear() else main.post(clear)
+        }
+
+        fun clearHospitalDrops() {
+            val clear = { _hospitalDrops.value = emptyList() }
+            if (Looper.myLooper() == Looper.getMainLooper()) clear() else main.post(clear)
+        }
+
+        fun postHospitalDrop(line: String) {
+            if (line.isBlank()) return
+            val stamp = "[" + LocalDateTime.now().format(formatter) + "] " + line
+            val append = { _hospitalDrops.value = (_hospitalDrops.value + stamp).takeLast(500) }
+            if (Looper.myLooper() == Looper.getMainLooper()) append() else main.post(append)
         }
 
         fun postSessionDrop(line: String) {
@@ -260,9 +278,26 @@ object EngineRuntime {
     class HospitalState {
         private val _snapshot = MutableStateFlow(HospitalSnapshot())
         val snapshot: StateFlow<HospitalSnapshot> = _snapshot.asStateFlow()
+        private val _bosses = MutableStateFlow(HospitalBossCatalog())
+        val bosses: StateFlow<HospitalBossCatalog> = _bosses.asStateFlow()
 
         fun publish(next: HospitalSnapshot) {
             _snapshot.value = next
+        }
+
+        fun publishBosses(next: HospitalBossCatalog) {
+            _bosses.value = next
+        }
+
+        private val _fightStatus = MutableStateFlow("")
+        val fightStatus: StateFlow<String> = _fightStatus.asStateFlow()
+
+        fun publishFight(text: String) {
+            _fightStatus.value = text.trim()
+        }
+
+        fun clearFight() {
+            _fightStatus.value = ""
         }
     }
 

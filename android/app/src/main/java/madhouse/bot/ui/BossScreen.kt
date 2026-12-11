@@ -97,8 +97,10 @@ import madhouse.bot.ui.settings.TelegramLoginDialog
 import madhouse.bot.ui.tabs.CharacterTab
 import madhouse.bot.ui.tabs.CasinoTab
 import madhouse.bot.ui.tabs.GearTab
+import madhouse.bot.ui.tabs.HospitalBossesTab
 import madhouse.bot.ui.tabs.HospitalCraftTab
 import madhouse.bot.ui.tabs.HospitalCrewsTab
+import madhouse.bot.ui.tabs.HospitalLootTab
 import madhouse.bot.ui.tabs.MutagenTab
 import madhouse.bot.ui.tabs.PvpTab
 import madhouse.bot.ui.tabs.SessionDropTab
@@ -132,7 +134,10 @@ fun BossScreen(viewModel: BossViewModel) {
     val pvpLog by viewModel.pvpLog.collectAsStateWithLifecycle()
     val pvpEnergy by viewModel.pvpEnergy.collectAsStateWithLifecycle()
     val sessionDrops by viewModel.sessionDrops.collectAsStateWithLifecycle()
+    val hospitalDrops by viewModel.hospitalDrops.collectAsStateWithLifecycle()
+    val hospitalFight by viewModel.hospitalFight.collectAsStateWithLifecycle()
     val hospital by viewModel.hospital.collectAsStateWithLifecycle()
+    val hospitalBosses by viewModel.hospitalBosses.collectAsStateWithLifecycle()
     val hospitalLog by viewModel.hospitalLog.collectAsStateWithLifecycle()
     val scanningHospital by viewModel.scanningHospital.collectAsStateWithLifecycle()
     val engineRunning by viewModel.engineRunning.collectAsStateWithLifecycle()
@@ -168,13 +173,13 @@ fun BossScreen(viewModel: BossViewModel) {
     val floorExpanded = remember { mutableStateMapOf<Int, Boolean>() }
     var section by remember { mutableIntStateOf(0) }
     val pagerState = rememberPagerState(pageCount = { 9 })
-    val hospitalPager = rememberPagerState(pageCount = { 2 })
+    val hospitalPager = rememberPagerState(pageCount = { 4 })
     val scope = rememberCoroutineScope()
     val pages = listOf(
         "Персонаж", "Боссы", "Работенка", "Прокачка", "Заначки",
         "Катализаторы", "Казино", "PVP", "Дроп",
     )
-    val hospitalPages = listOf("Создание", "Бригады")
+    val hospitalPages = listOf("Создание", "Бригады", "Боссы", "Дроп")
 
     Scaffold(
         topBar = {
@@ -190,6 +195,15 @@ fun BossScreen(viewModel: BossViewModel) {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (hospitalFight.isNotBlank()) {
+                                Text(
+                                    hospitalFight,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     },
                     actions = {
@@ -260,13 +274,29 @@ fun BossScreen(viewModel: BossViewModel) {
                         onRefresh = { viewModel.refreshHospital() },
                         onPick = viewModel::setHospitalProduct,
                     )
-                    else -> HospitalCrewsTab(
+                    1 -> HospitalCrewsTab(
                         crews = ui.hospitalCraft.crews,
                         snapshot = hospital,
                         log = hospitalLog,
                         refreshing = scanningHospital,
                         onRefresh = { viewModel.refreshHospital() },
                         onPick = viewModel::setHospitalCrew,
+                    )
+                    2 -> HospitalBossesTab(
+                        settings = ui.hospitalCraft.fights,
+                        catalog = hospitalBosses,
+                        snapshot = hospital,
+                        log = hospitalLog,
+                        refreshing = scanningHospital,
+                        onRefresh = { viewModel.scanHospitalBosses() },
+                        onFight = viewModel::setHospitalFight,
+                        onPick = viewModel::setHospitalBoss,
+                    )
+                    else -> HospitalLootTab(
+                        catalog = hospitalBosses,
+                        drops = hospitalDrops,
+                        refreshing = scanningHospital,
+                        onRefresh = { viewModel.scanHospitalBosses() },
                     )
                 }
             }
@@ -283,6 +313,7 @@ fun BossScreen(viewModel: BossViewModel) {
                     running = running,
                     engineRunning = engineRunning,
                     engineActivity = engineActivity,
+                    hospitalFight = hospitalFight,
                     onStart = {
                         if (Build.VERSION.SDK_INT >= 33 &&
                             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
