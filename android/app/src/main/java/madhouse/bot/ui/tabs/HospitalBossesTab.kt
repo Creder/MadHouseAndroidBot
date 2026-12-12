@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import madhouse.bot.data.approachLabels
 import madhouse.bot.data.HospitalBossCatalog
 import madhouse.bot.data.HospitalBossPick
 import madhouse.bot.data.HospitalBossView
@@ -41,6 +42,7 @@ import madhouse.bot.data.HospitalFightSettings
 import madhouse.bot.data.HospitalSnapshot
 import madhouse.bot.data.formatHospitalDuration
 import madhouse.bot.data.hospitalTitle
+import madhouse.bot.data.inviteLabels
 import madhouse.bot.data.hospitalUniqueLabel
 import madhouse.bot.data.killsLine
 import madhouse.bot.data.labelOf
@@ -81,7 +83,7 @@ fun HospitalBossesTab(
             .padding(horizontal = 12.dp),
     ) {
         Text(
-            "Бои идут параллельно основной игре. Входим только в приглашения, если суммарный урон Скальпеля, Аминазина и Электрошока закрывает выбранный процент здоровья этого босса. В бою сначала тратится более слабое. В комнате должно быть место и до конца больше 3 минут. Свои бои не создаём. Когда уникальный лут собран, босс снимается с очереди.",
+            "Бои идут параллельно основной игре. На каждом боссе отдельно: ходить по приглашениям или создавать бой самому. Друзей зовём только в свой бой. Входим, если суммарный урон Скальпеля, Аминазина и Электрошока закрывает выбранный процент здоровья этого босса. В бою сначала тратится более слабое. В чужой комнате должно быть место и до конца больше 3 минут. Когда уникальный лут собран, босс снимается с очереди.",
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(vertical = 8.dp),
         )
@@ -186,6 +188,14 @@ private fun HospitalBossCard(
                 )
                 if (pick.enabled) {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                    Text(
+                        if (pick.approach == "solo") {
+                            "${labelOf(approachLabels, pick.approach)} · ${labelOf(inviteLabels, pick.invite)}"
+                        } else {
+                            labelOf(approachLabels, pick.approach)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                     Text(labelOf(stopLabels, pick.stop), style = MaterialTheme.typography.bodySmall)
                 } else {
                     Text("Не в очереди — включи в настройках", style = MaterialTheme.typography.bodySmall)
@@ -246,6 +256,10 @@ private fun HospitalBossSheet(
     onSave: (HospitalBossPick) -> Unit,
 ) {
     var enabled by remember(boss.id) { mutableStateOf(pick.enabled) }
+    var approach by remember(boss.id) { mutableStateOf(if (pick.approach == "solo") "solo" else "invites") }
+    var invite by remember(boss.id) {
+        mutableStateOf(if (pick.invite == "all" || pick.invite == "clan") pick.invite else "none")
+    }
     var stop by remember(boss.id) { mutableStateOf(pick.stop) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -262,10 +276,14 @@ private fun HospitalBossSheet(
                 Checkbox(checked = enabled, onCheckedChange = { enabled = it })
                 Text("В очереди")
             }
+            ChoiceRow("Ходить", approachLabels, approach) { approach = it }
+            if (approach == "solo") {
+                ChoiceRow("Приглашать", inviteLabels, invite) { invite = it }
+            }
             ChoiceRow("Остановка", stopLabels, stop) { stop = it }
             Button(
                 onClick = {
-                    onSave(HospitalBossPick(enabled = enabled, approach = "invites", invite = "none", stop = stop))
+                    onSave(HospitalBossPick(enabled = enabled, approach = approach, invite = invite, stop = stop))
                 },
                 modifier = Modifier
                     .fillMaxWidth()
