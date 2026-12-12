@@ -29,7 +29,7 @@ import java.time.Instant
 import kotlin.math.ceil
 
 private val fallbackWeaponDamage = mapOf("scalpel" to 200, "syringe" to 505, "shock" to 700)
-private const val strikePauseMs = 4_000L
+private const val strikePauseMs = 2_500L
 private const val rateLimitPauseMs = 6_000L
 private val healOrder = listOf("drip", "bandage", "zelenka")
 private const val minJoinMillis = 180_000L
