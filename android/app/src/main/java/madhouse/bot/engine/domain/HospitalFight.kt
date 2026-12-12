@@ -104,7 +104,9 @@ class HospitalFightLoop(
         val percent = normalizeHospitalDamage(settings.fights.damagePercent)
         val active = fightOf(api.obj("GET", "/api/clan-hub/fights/current"))
         if (active != null && active.optString("status") == "active") {
-            play(api, active, percent)
+            val activePick = settings.fights.boss(active.optInt("bossId"))
+            val activeInvite = if (activePick.approach == "solo" && isHost(active)) activePick.invite else "none"
+            play(api, active, percent, activeInvite)
             return cursor to ""
         }
         val invites = api.obj("GET", "/api/clan-hub/fights/invitations").optJSONArray("invitations")
@@ -124,8 +126,7 @@ class HospitalFightLoop(
                     continue
                 }
                 logHospital("${boss.name}: создал бой")
-                inviteIfNeeded(api, fight, boss.name, pick.invite)
-                play(api, fight, percent)
+                play(api, fight, percent, pick.invite)
                 return cursor to ""
             }
             val offer = acceptableInvite(invites, boss, percent) ?: continue
@@ -151,12 +152,15 @@ class HospitalFightLoop(
         return cursor to note
     }
 
-    private suspend fun play(api: GameApi, seed: JSONObject, percent: Int) {
+    private suspend fun play(api: GameApi, seed: JSONObject, percent: Int, invite: String = "none") {
         var fight = seed
         val bossId = fight.optInt("bossId")
         val name = fight.optString("bossName").ifBlank { catalogName(bossId) }.ifBlank { "босс $bossId" }
         var dry = false
         var quota = false
+        var toldStop = false
+        var toldClan = false
+        var gateAt = 0L
         try {
         while (!stopped()) {
             publishHospitalFight(fight, name)
@@ -164,6 +168,11 @@ class HospitalFightLoop(
             if (status.isNotBlank() && status != "active") {
                 finish(api, fight, name, bossId)
                 return
+            }
+            gateAt = tickInvites(api, fight, name, invite, gateAt, toldStop, toldClan).let { (next, stop, clan) ->
+                toldStop = stop
+                toldClan = clan
+                next
             }
             if (!quota && quotaReached(fight, percent)) {
                 val dealt = dealtOf(fight)
@@ -209,9 +218,42 @@ class HospitalFightLoop(
             fight = struck
             delay(strikePauseMs)
         }
+        } catch (_: FightOver) {
+            logHospital("$name: бой закончился раньше нормы, читаю награды")
+            finish(api, endedFight(api, fight), name, bossId)
         } finally {
             EngineRuntime.hospital.clearFight()
         }
+    }
+
+    private suspend fun tickInvites(
+        api: GameApi,
+        fight: JSONObject,
+        name: String,
+        invite: String,
+        gateAt: Long,
+        toldStop: Boolean,
+        toldClan: Boolean,
+    ): Triple<Long, Boolean, Boolean> {
+        if (invite == "clan") {
+            if (!toldClan) {
+                logHospital("$name: приглашение соклановцев в лечебнице пока не шлю, в запросе только друзья")
+            }
+            return Triple(gateAt, toldStop, true)
+        }
+        if (invite != "all") return Triple(gateAt, toldStop, toldClan)
+        val hp = bossHpOf(fight)
+        val max = bossMaxOf(fight)
+        if (max > 0 && hp * 2 < max) {
+            if (!toldStop) {
+                logHospital("$name: у босса меньше половины здоровья ($hp/$max), приглашения прекращены")
+            }
+            return Triple(gateAt, true, toldClan)
+        }
+        if (System.currentTimeMillis() < gateAt) return Triple(gateAt, toldStop, toldClan)
+        val ok = inviteFriends(api, fight.optString("fightId"), name)
+        val next = System.currentTimeMillis() + if (ok) 31_000 else 2_000
+        return Triple(next, toldStop, toldClan)
     }
 
     private fun markDry(api: GameApi) {
@@ -287,14 +329,18 @@ class HospitalFightLoop(
                     .put("weaponId", weaponId)
                     .put("dose", 1),
             )
+            val err = response.optString("error")
+            if (response.opt("success") == false && isFightOverCode(err)) throw FightOver()
             if (response.opt("success") == false) {
-                logHospital("удар не прошёл: ${response.optString("error").ifBlank { "отказ" }}")
-                response.optJSONObject("fight") ?: fight
-            } else {
-                response.optJSONObject("fight") ?: fight
+                logHospital("удар не прошёл: ${err.ifBlank { "отказ" }}")
             }
+            response.optJSONObject("fight") ?: fight
         } catch (error: ApiError) {
-            if (error.status == 429) null else throw error
+            when {
+                error.status == 429 -> null
+                isFightOver(error) -> throw FightOver()
+                else -> throw error
+            }
         }
     }
 
@@ -308,21 +354,53 @@ class HospitalFightLoop(
                 "/api/clan-hub/fights/$id/heal",
                 JSONObject().put("operationId", op("hub-heal")).put("medicineId", chosen),
             )
+            val err = response.optString("error")
+            if (response.opt("success") == false && isFightOverCode(err)) throw FightOver()
             if (response.opt("success") == false) {
                 null
             } else {
                 logHospital("лечусь: ${hospitalTitle(chosen)}")
                 response.optJSONObject("fight")
             }
-        } catch (_: ApiError) {
-            null
+        } catch (error: ApiError) {
+            if (isFightOver(error)) throw FightOver() else null
         }
     }
 
     private fun refresh(api: GameApi, fight: JSONObject): JSONObject? {
         val id = fight.optString("fightId")
         if (id.isBlank()) return null
-        return fightOf(api.obj("GET", "/api/clan-hub/fights/$id")) ?: fightOf(api.obj("GET", "/api/clan-hub/fights/current"))
+        return try {
+            fightOf(api.obj("GET", "/api/clan-hub/fights/$id"))
+                ?: fightOf(api.obj("GET", "/api/clan-hub/fights/current"))
+        } catch (error: ApiError) {
+            if (isFightOver(error)) throw FightOver() else throw error
+        }
+    }
+
+    private fun endedFight(api: GameApi, fight: JSONObject): JSONObject {
+        val id = fight.optString("fightId")
+        if (id.isBlank()) return fight.put("status", "ended")
+        val loaded = try {
+            fightOf(api.obj("GET", "/api/clan-hub/fights/$id"))
+        } catch (_: Exception) {
+            null
+        }
+        if (loaded != null && loaded.optString("status") != "active") return loaded
+        val result = try {
+            api.obj("GET", "/api/clan-hub/fights/$id/result")
+        } catch (_: Exception) {
+            null
+        }
+        val ended = loaded ?: JSONObject(fight.toString())
+        val resultNode = result?.optJSONObject("result") ?: result
+        if (resultNode != null && ended.optJSONObject("result") == null) {
+            ended.put("result", resultNode)
+        }
+        if (ended.optString("status").isBlank() || ended.optString("status") == "active") {
+            ended.put("status", "ended")
+        }
+        return ended
     }
 
     private fun cardsOf(api: GameApi, fight: JSONObject): JSONArray? {
@@ -337,44 +415,47 @@ class HospitalFightLoop(
         return payload.optJSONObject("result")?.optJSONArray("cards") ?: payload.optJSONArray("cards")
     }
 
-    private suspend fun inviteIfNeeded(api: GameApi, fight: JSONObject, name: String, invite: String) {
-        when (invite) {
-            "all" -> inviteFriends(api, fight.optString("fightId"), name)
-            "clan" -> logHospital("$name: приглашение соклановцев в лечебнице пока не шлю, в запросе только друзья")
-        }
-    }
-
-    private suspend fun inviteFriends(api: GameApi, fightId: String, name: String) {
-        if (fightId.isBlank()) return
+    private suspend fun inviteFriends(api: GameApi, fightId: String, name: String): Boolean {
+        if (fightId.isBlank()) return true
         val ids = try {
             friendIds(api)
         } catch (error: Stopped) {
             throw error
         } catch (error: Exception) {
             logHospital("$name: друзей не прочитал: ${error.message ?: error.javaClass.simpleName}")
-            return
+            return true
         }
         if (ids.isEmpty()) {
             logHospital("$name: друзей для приглашения нет")
-            return
+            return true
         }
         var invited = 0
         var filtered = 0
         for (chunk in ids.chunked(100)) {
             if (stopped()) throw Stopped()
-            val sent = postFight(
-                api,
-                "/api/clan-hub/fights/$fightId/invite",
-                JSONObject().put("playerIds", JSONArray(chunk)),
-            )
+            val sent = try {
+                api.obj(
+                    "POST",
+                    "/api/clan-hub/fights/$fightId/invite",
+                    JSONObject().put("playerIds", JSONArray(chunk)),
+                )
+            } catch (error: ApiError) {
+                if (error.status == 429) {
+                    logHospital("$name: лимит приглашений, повтор через 2 с")
+                    return false
+                }
+                logHospital("$name: не пригласил: ${error.message ?: "ошибка"}")
+                return true
+            }
             if (sent.opt("success") == false) {
                 logHospital("$name: не пригласил: ${sent.optString("error").ifBlank { "ошибка" }}")
-                return
+                return true
             }
             invited += sent.optJSONArray("invited")?.length() ?: 0
             filtered += sent.optJSONArray("filtered")?.length() ?: 0
         }
         logHospital("$name: пригласил $invited, пропустил $filtered")
+        return true
     }
 
     private suspend fun friendIds(api: GameApi): List<Long> {
@@ -577,6 +658,26 @@ private fun publishHospitalFight(fight: JSONObject, name: String) {
     val max = bossMaxOf(fight)
     val hpText = if (max > 0) "${groupHp(hp)}/${groupHp(max)}" else groupHp(hp)
     EngineRuntime.hospital.publishFight("Лечебница · $name · $hpText")
+}
+
+private class FightOver : RuntimeException()
+
+private fun isFightOver(error: ApiError): Boolean {
+    if (error.status != 409) return false
+    val code = (error.payload as? JSONObject)?.optString("error").orEmpty()
+    return code.isBlank() || isFightOverCode(code)
+}
+
+private fun isFightOverCode(code: String): Boolean =
+    code == "clan_boss_fight_over" || code.contains("fight_over")
+
+private fun isHost(fight: JSONObject): Boolean {
+    val fighters = fight.optJSONArray("fighters") ?: return false
+    for (index in 0 until fighters.length()) {
+        val row = fighters.optJSONObject(index) ?: continue
+        if (row.optBoolean("isSelf") && row.optBoolean("isHost")) return true
+    }
+    return false
 }
 
 private fun longId(obj: JSONObject, key: String): Long? {
