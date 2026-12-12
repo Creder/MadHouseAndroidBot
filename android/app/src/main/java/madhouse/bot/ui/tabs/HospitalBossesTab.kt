@@ -40,6 +40,7 @@ import madhouse.bot.data.HospitalBossView
 import madhouse.bot.data.HospitalFightSettings
 import madhouse.bot.data.HospitalSnapshot
 import madhouse.bot.data.formatHospitalDuration
+import madhouse.bot.data.hospitalTitle
 import madhouse.bot.data.hospitalUniqueLabel
 import madhouse.bot.data.killsLine
 import madhouse.bot.data.labelOf
@@ -62,8 +63,16 @@ fun HospitalBossesTab(
     fightLine: String = "",
 ) {
     var edited by remember { mutableStateOf<HospitalBossView?>(null) }
-    val scalpels = snapshot.productCount("scalpel")
-    val scalpelHit = snapshot.products.find { it.id == "scalpel" }?.damage ?: 0
+    val weaponLine = if (!snapshot.loaded) {
+        "Склад ещё не прочитан"
+    } else {
+        listOf("scalpel", "syringe", "shock").joinToString("\n") { id ->
+            val count = snapshot.productCount(id)
+            val hit = snapshot.products.find { it.id == id }?.damage ?: 0
+            val hitText = if (hit > 0) ", удар $hit" else ""
+            "${hospitalTitle(id)} на складе: $count$hitText"
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -92,12 +101,7 @@ fun HospitalBossesTab(
             )
         }
         Text(
-            if (snapshot.loaded) {
-                val hit = if (scalpelHit > 0) ", удар $scalpelHit" else ""
-                "Скальпель на складе: $scalpels$hit"
-            } else {
-                "Склад ещё не прочитан"
-            },
+            weaponLine,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(bottom = 8.dp),
         )
