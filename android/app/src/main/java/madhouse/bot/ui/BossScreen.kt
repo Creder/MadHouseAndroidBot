@@ -104,6 +104,7 @@ import madhouse.bot.ui.tabs.HospitalLootTab
 import madhouse.bot.ui.tabs.MutagenTab
 import madhouse.bot.ui.tabs.PvpTab
 import madhouse.bot.ui.tabs.SessionDropTab
+import madhouse.bot.ui.tabs.StatsTab
 import madhouse.bot.ui.tabs.StashTab
 import madhouse.bot.ui.tabs.WorksTab
 
@@ -140,6 +141,8 @@ fun BossScreen(viewModel: BossViewModel) {
     val hospitalBosses by viewModel.hospitalBosses.collectAsStateWithLifecycle()
     val hospitalLog by viewModel.hospitalLog.collectAsStateWithLifecycle()
     val scanningHospital by viewModel.scanningHospital.collectAsStateWithLifecycle()
+    val scanningStats by viewModel.scanningStats.collectAsStateWithLifecycle()
+    val gameStats by viewModel.gameStats.collectAsStateWithLifecycle()
     val engineRunning by viewModel.engineRunning.collectAsStateWithLifecycle()
     val engineActivity by viewModel.engineActivity.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
@@ -172,12 +175,12 @@ fun BossScreen(viewModel: BossViewModel) {
 
     val floorExpanded = remember { mutableStateMapOf<Int, Boolean>() }
     var section by remember { mutableIntStateOf(0) }
-    val pagerState = rememberPagerState(pageCount = { 9 })
+    val pagerState = rememberPagerState(pageCount = { 10 })
     val hospitalPager = rememberPagerState(pageCount = { 4 })
     val scope = rememberCoroutineScope()
     val pages = listOf(
         "Персонаж", "Боссы", "Работенка", "Прокачка", "Заначки",
-        "Катализаторы", "Казино", "PVP", "Дроп",
+        "Катализаторы", "Казино", "PVP", "Дроп", "Статистика",
     )
     val hospitalPages = listOf("Создание", "Бригады", "Боссы", "Дроп")
 
@@ -386,6 +389,11 @@ fun BossScreen(viewModel: BossViewModel) {
                 )
                 7 -> PvpTab(ui.pvpSettings, player.combatRating, pvpEnergy, pvpLog, viewModel::setPvpSettings)
                 8 -> SessionDropTab(sessionDrops)
+                else -> StatsTab(
+                    stats = gameStats,
+                    refreshing = scanningStats,
+                    onRefresh = viewModel::refreshGameStats,
+                )
             }
         }
     }

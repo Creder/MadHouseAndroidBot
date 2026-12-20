@@ -15,11 +15,11 @@ const val BROWSER_UA =
             "(KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36"
 
 private val ALLOWED = listOf(
-    "/api/bosses", "/api/me", "/api/clothing/by-category/", "/api/floors",
+    "/api/bosses", "/api/me", "/api/clothing", "/api/floors",
     "/api/weapons", "/api/pets", "/api/friends", "/api/works", "/api/clans",
     "/api/players", "/api/leaderboard", "/api/mutagens", "/api/stash",
     "/api/character-stats", "/api/dice-game", "/api/poker-game", "/api/combat",
-    "/api/clan-hub", "/api/ornaments",
+    "/api/clan-hub", "/api/ornaments", "/api/trader",
 )
 
 class ApiError(val status: Int, val payload: Any?) :
