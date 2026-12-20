@@ -1,10 +1,15 @@
 package madhouse.bot.engine.domain
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import madhouse.bot.data.BotConfig
 import madhouse.bot.data.HospitalCraftPick
 import madhouse.bot.data.HospitalCraftSettings
 import madhouse.bot.data.HospitalCrewPick
 import madhouse.bot.data.HospitalProductSpec
 import madhouse.bot.data.HospitalProductView
+import madhouse.bot.data.HospitalSnapshot
+import madhouse.bot.data.JsonConfig
 import madhouse.bot.data.formatHospitalDuration
 import madhouse.bot.data.hospitalCraftProducts
 import madhouse.bot.data.hospitalOrderReady
@@ -19,6 +24,8 @@ import madhouse.bot.engine.network.GameApi
 import madhouse.bot.engine.network.Stopped
 import madhouse.bot.engine.network.op
 import org.json.JSONObject
+import java.io.File
+import java.time.Instant
 
 fun publishHospital(payload: JSONObject) {
     val state = hospitalStateOf(payload)
@@ -27,9 +34,8 @@ fun publishHospital(payload: JSONObject) {
 }
 
 fun runHospitalCraft(api: GameApi, settings: HospitalCraftSettings, stopped: () -> Boolean) {
-    if (!settings.anyEnabled()) return
+    if (!settings.supplyEnabled()) return
     if (stopped()) throw Stopped()
-    setEngineActivity("Лечебница")
     var state = hospitalStateOf(api.obj("GET", "/api/clan-hub/state"))
     publishHospital(state)
     for (spec in hospitalCraftProducts) {
@@ -239,4 +245,68 @@ private fun collectCrew(api: GameApi, index: Int, previous: JSONObject): JSONObj
     val drop = if (lost > 0) ", потеряла $lost" else ""
     logHospital("Бригада ${index + 1}: принесла $got$stock$drop")
     return hospitalStateOf(response)
+}
+
+/**
+ * Сбор оружия и бригад идёт своей корутиной и не ждёт бои основной игры.
+ */
+class HospitalSupplyLoop(
+    private val filesDir: File,
+    private val stopped: () -> Boolean,
+) {
+    suspend fun run(api: GameApi) {
+        while (!stopped()) {
+            val wait = try {
+                pass(api)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Stopped) {
+                break
+            } catch (error: Exception) {
+                logHospital("создание: ${error.message ?: error.javaClass.simpleName}")
+                supplyPollMs
+            }
+            delay(wait)
+        }
+    }
+
+    private fun pass(api: GameApi): Long {
+        val settings = loadSettings()
+        if (!settings.supplyEnabled()) return supplyPollMs
+        runHospitalCraft(api, settings, stopped)
+        return waitAfter(EngineRuntime.hospital.snapshot.value)
+    }
+
+    private fun loadSettings(): HospitalCraftSettings {
+        val file = File(filesDir, BotConfig.FILE_NAME)
+        val root = if (!file.isFile) JSONObject() else JSONObject(file.readText(Charsets.UTF_8))
+        return JsonConfig.parseHospitalCraft(root)
+    }
+}
+
+private const val supplyPollMs = 20_000L
+
+private fun waitAfter(snapshot: HospitalSnapshot): Long {
+    val now = System.currentTimeMillis()
+    var soonest = Long.MAX_VALUE
+    for (product in snapshot.products) {
+        val end = endMillis(product.order?.endsAt) ?: continue
+        if (end + 2_000L < soonest) soonest = end + 2_000L
+    }
+    for (crew in snapshot.gate.crews) {
+        if (crew.state != "out" && crew.state != "back") continue
+        val end = endMillis(crew.endsAt) ?: continue
+        if (end + 2_000L < soonest) soonest = end + 2_000L
+    }
+    if (soonest == Long.MAX_VALUE) return supplyPollMs
+    return (soonest - now).coerceIn(2_000L, supplyPollMs)
+}
+
+private fun endMillis(iso: String?): Long? {
+    if (iso.isNullOrBlank()) return null
+    return try {
+        Instant.parse(iso).toEpochMilli()
+    } catch (_: Exception) {
+        null
+    }
 }

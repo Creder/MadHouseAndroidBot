@@ -10,6 +10,7 @@ import madhouse.bot.auth.TelegramAuth
 import madhouse.bot.auth.readToken
 import madhouse.bot.auth.tokenFile
 import madhouse.bot.engine.domain.HospitalFightLoop
+import madhouse.bot.engine.domain.HospitalSupplyLoop
 import madhouse.bot.engine.domain.logHospital
 import madhouse.bot.engine.loop.BossRunner
 import madhouse.bot.engine.network.GameApi
@@ -44,6 +45,7 @@ object BotEngine {
                 }
                 EngineRuntime.bridge.postLog("Main", "Ключ есть, стартую движок…")
                 val fightApi = GameApi(token, { renewToken(app) }, { worker.stop })
+                val supplyApi = GameApi(token, { renewToken(app) }, { worker.stop })
                 val fights = scope.launch {
                     try {
                         HospitalFightLoop(app.filesDir) { worker.stop }.run(fightApi)
@@ -53,11 +55,21 @@ object BotEngine {
                         logHospital("бой остановился: ${error.message ?: error.javaClass.simpleName}")
                     }
                 }
+                val supply = scope.launch {
+                    try {
+                        HospitalSupplyLoop(app.filesDir) { worker.stop }.run(supplyApi)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Throwable) {
+                        logHospital("создание остановилось: ${error.message ?: error.javaClass.simpleName}")
+                    }
+                }
                 try {
                     worker.run(token)
                 } finally {
                     worker.stop = true
                     fights.cancel()
+                    supply.cancel()
                 }
             } catch (error: Throwable) {
                 EngineRuntime.bridge.postLog(

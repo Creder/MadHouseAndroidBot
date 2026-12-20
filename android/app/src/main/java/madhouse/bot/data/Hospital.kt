@@ -111,6 +111,17 @@ data class HospitalCraftSettings(
         if (crews.any { it.value.enabled }) return true
         return fights.bosses.any { it.value.enabled }
     }
+
+    fun supplyEnabled(): Boolean {
+        if (hospitalCraftProducts.any { spec ->
+                val row = pick(spec.id)
+                row.enabled || row.resources
+            }
+        ) {
+            return true
+        }
+        return crews.any { it.value.enabled }
+    }
 }
 
 data class HospitalBatchOffer(
