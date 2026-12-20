@@ -129,7 +129,7 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
         .map { rows -> rows.filter { it.first == LogChannel.Pvp }.map { it.second }.takeLast(40) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val hospitalLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
-        .map { rows -> rows.filter { it.first == LogChannel.Hospital }.map { it.second }.takeLast(40) }
+        .map { rows -> rows.filter { it.first == LogChannel.Hospital }.map { it.second }.takeLast(120) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val hospital: StateFlow<HospitalSnapshot> = EngineRuntime.hospital.snapshot
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HospitalSnapshot())

@@ -1,6 +1,9 @@
 package madhouse.bot.engine.domain
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import madhouse.bot.data.BotConfig
 import madhouse.bot.data.HospitalBossCatalog
@@ -30,11 +33,13 @@ import java.time.Instant
 import kotlin.math.ceil
 
 private val fallbackWeaponDamage = mapOf("scalpel" to 200, "syringe" to 505, "shock" to 700)
-private const val strikePauseMs = 2_500L
+private const val strikePauseMs = 2_000L
 private const val rateLimitPauseMs = 6_000L
 private val healOrder = listOf("drip", "bandage", "zelenka")
 private const val minJoinMillis = 180_000L
 private const val healthMargin = 0.05
+private val strikePacks = intArrayOf(1, 5, 10, 50, 100)
+private const val rewardPercent = 3
 
 /**
  * Бои лечебницы идут своей корутиной и не ждут очередь основной игры.
@@ -112,23 +117,6 @@ class HospitalFightLoop(
         val invites = api.obj("GET", "/api/clan-hub/fights/invitations").optJSONArray("invitations")
         for (boss in open) {
             if (stopped()) throw Stopped()
-            val pick = settings.fights.boss(boss.id)
-            if (pick.approach == "solo") {
-                if (!canCover(state, boss.health, percent)) continue
-                val started = postFight(
-                    api,
-                    "/api/clan-hub/fights/start",
-                    JSONObject().put("operationId", op("hub-start")).put("bossId", boss.id),
-                )
-                val fight = fightOf(started)
-                if (fight == null) {
-                    logHospital("${boss.name}: не создал бой: ${started.optString("error").ifBlank { "нет боя" }}")
-                    continue
-                }
-                logHospital("${boss.name}: создал бой")
-                play(api, fight, percent, pick.invite)
-                return cursor to ""
-            }
             val offer = acceptableInvite(invites, boss, percent) ?: continue
             val maxHealth = offer.optInt("bossMaxHealth", boss.health)
             if (!canCover(state, maxHealth, percent)) continue
@@ -144,6 +132,25 @@ class HospitalFightLoop(
                 continue
             }
             play(api, fight, percent)
+            return cursor to ""
+        }
+        for (boss in open) {
+            if (stopped()) throw Stopped()
+            val pick = settings.fights.boss(boss.id)
+            if (pick.approach != "solo") continue
+            if (!canCover(state, boss.health, percent)) continue
+            val started = postFight(
+                api,
+                "/api/clan-hub/fights/start",
+                JSONObject().put("operationId", op("hub-start")).put("bossId", boss.id),
+            )
+            val fight = fightOf(started)
+            if (fight == null) {
+                logHospital("${boss.name}: не создал бой: ${started.optString("error").ifBlank { "нет боя" }}")
+                continue
+            }
+            logHospital("${boss.name}: создал бой")
+            play(api, fight, percent, pick.invite)
             return cursor to ""
         }
         val note = coverageNote(state, open, percent)
@@ -162,17 +169,32 @@ class HospitalFightLoop(
         var toldClan = false
         var gateAt = 0L
         try {
+        coroutineScope {
+        val friends = if (invite == "all") FriendLoad() else null
+        val friendJob: Job? = if (friends == null) {
+            null
+        } else {
+            async {
+                try {
+                    friends.ids = friendIds(api)
+                    friends.ready = true
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Stopped) {
+                    throw error
+                } catch (error: Exception) {
+                    logHospital("$name: друзей не прочитал: ${error.message ?: error.javaClass.simpleName}")
+                    friends.ready = true
+                }
+            }
+        }
+        try {
         while (!stopped()) {
             publishHospitalFight(fight, name)
             val status = fight.optString("status")
             if (status.isNotBlank() && status != "active") {
                 finish(api, fight, name, bossId)
-                return
-            }
-            gateAt = tickInvites(api, fight, name, invite, gateAt, toldStop, toldClan).let { (next, stop, clan) ->
-                toldStop = stop
-                toldClan = clan
-                next
+                return@coroutineScope
             }
             if (!quota && quotaReached(fight, percent)) {
                 val dealt = dealtOf(fight)
@@ -181,20 +203,31 @@ class HospitalFightLoop(
                 quota = true
             }
             if (quota) {
+                rememberInvites(api, fight, name, invite, gateAt, toldStop, toldClan, friends).let {
+                    gateAt = it.at
+                    toldStop = it.toldStop
+                    toldClan = it.toldClan
+                }
                 delay(5_000)
-                fight = refresh(api, fight) ?: return
+                fight = refresh(api, fight) ?: return@coroutineScope
                 continue
             }
             if (needsHeal(fight)) {
+                val started = System.currentTimeMillis()
                 val healed = heal(api, fight)
                 if (healed != null) {
                     fight = healed
-                    delay(strikePauseMs)
+                    rememberInvites(api, fight, name, invite, gateAt, toldStop, toldClan, friends).let {
+                        gateAt = it.at
+                        toldStop = it.toldStop
+                        toldClan = it.toldClan
+                    }
+                    pauseForStrike(started)
                     continue
                 }
                 if (isDown(fight)) {
                     delay(2_000)
-                    fight = refresh(api, fight) ?: return
+                    fight = refresh(api, fight) ?: return@coroutineScope
                     continue
                 }
             }
@@ -205,18 +238,34 @@ class HospitalFightLoop(
                     markDry(api)
                     dry = true
                 }
+                rememberInvites(api, fight, name, invite, gateAt, toldStop, toldClan, friends).let {
+                    gateAt = it.at
+                    toldStop = it.toldStop
+                    toldClan = it.toldClan
+                }
                 delay(5_000)
-                fight = refresh(api, fight) ?: return
+                fight = refresh(api, fight) ?: return@coroutineScope
                 continue
             }
-            val struck = strike(api, fight, weapon)
+            val dose = strikeDose(fight, percent, weapon)
+            val started = System.currentTimeMillis()
+            val struck = strike(api, fight, weapon.id, dose, name)
             if (struck == null) {
                 delay(rateLimitPauseMs)
-                fight = refresh(api, fight) ?: return
+                fight = refresh(api, fight) ?: return@coroutineScope
                 continue
             }
             fight = struck
-            delay(strikePauseMs)
+            rememberInvites(api, fight, name, invite, gateAt, toldStop, toldClan, friends).let {
+                gateAt = it.at
+                toldStop = it.toldStop
+                toldClan = it.toldClan
+            }
+            pauseForStrike(started)
+        }
+        } finally {
+            friendJob?.cancel()
+        }
         }
         } catch (_: FightOver) {
             logHospital("$name: бой закончился раньше нормы, читаю награды")
@@ -224,6 +273,25 @@ class HospitalFightLoop(
         } finally {
             EngineRuntime.hospital.clearFight()
         }
+    }
+
+    private suspend fun pauseForStrike(startedAt: Long) {
+        val left = strikePauseMs - (System.currentTimeMillis() - startedAt)
+        if (left > 0) delay(left)
+    }
+
+    private suspend fun rememberInvites(
+        api: GameApi,
+        fight: JSONObject,
+        name: String,
+        invite: String,
+        gateAt: Long,
+        toldStop: Boolean,
+        toldClan: Boolean,
+        friends: FriendLoad?,
+    ): InviteGate {
+        val (next, stop, clan) = tickInvites(api, fight, name, invite, gateAt, toldStop, toldClan, friends)
+        return InviteGate(next, stop, clan)
     }
 
     private suspend fun tickInvites(
@@ -234,6 +302,7 @@ class HospitalFightLoop(
         gateAt: Long,
         toldStop: Boolean,
         toldClan: Boolean,
+        friends: FriendLoad?,
     ): Triple<Long, Boolean, Boolean> {
         if (invite == "clan") {
             if (!toldClan) {
@@ -251,7 +320,10 @@ class HospitalFightLoop(
             return Triple(gateAt, true, toldClan)
         }
         if (System.currentTimeMillis() < gateAt) return Triple(gateAt, toldStop, toldClan)
-        val ok = inviteFriends(api, fight.optString("fightId"), name)
+        val pending = friends ?: return Triple(Long.MAX_VALUE, toldStop, toldClan)
+        if (!pending.ready) return Triple(gateAt, toldStop, toldClan)
+        val ids = pending.ids ?: return Triple(Long.MAX_VALUE, toldStop, toldClan)
+        val ok = inviteFriends(api, fight.optString("fightId"), name, ids)
         val next = System.currentTimeMillis() + if (ok) 31_000 else 2_000
         return Triple(next, toldStop, toldClan)
     }
@@ -317,9 +389,10 @@ class HospitalFightLoop(
         JsonFiles.writeJson(file, root)
     }
 
-    private fun strike(api: GameApi, fight: JSONObject, weaponId: String): JSONObject? {
+    private fun strike(api: GameApi, fight: JSONObject, weaponId: String, dose: Int, name: String): JSONObject? {
         val id = fight.optString("fightId")
         if (id.isBlank()) return null
+        val before = dealtOf(fight)
         return try {
             val response = api.obj(
                 "POST",
@@ -327,19 +400,28 @@ class HospitalFightLoop(
                 JSONObject()
                     .put("operationId", op("hub-strike"))
                     .put("weaponId", weaponId)
-                    .put("dose", 1),
+                    .put("dose", dose),
             )
             val err = response.optString("error")
             if (response.opt("success") == false && isFightOverCode(err)) throw FightOver()
+            val next = response.optJSONObject("fight") ?: fight
             if (response.opt("success") == false) {
-                logHospital("удар не прошёл: ${err.ifBlank { "отказ" }}")
+                logHospital("$name: ${hospitalTitle(weaponId)} x$dose: ${err.ifBlank { "отказ" }}")
+            } else {
+                logHospital(strikeLine(name, weaponId, dose, before, response, next))
             }
-            response.optJSONObject("fight") ?: fight
+            next
         } catch (error: ApiError) {
             when {
-                error.status == 429 -> null
+                error.status == 429 -> {
+                    logHospital("$name: лимит ударов, пауза 6 с")
+                    null
+                }
                 isFightOver(error) -> throw FightOver()
-                else -> throw error
+                else -> {
+                    logHospital("$name: ${hospitalTitle(weaponId)} x$dose: ${strikeError(error)}")
+                    fight
+                }
             }
         }
     }
@@ -415,16 +497,8 @@ class HospitalFightLoop(
         return payload.optJSONObject("result")?.optJSONArray("cards") ?: payload.optJSONArray("cards")
     }
 
-    private suspend fun inviteFriends(api: GameApi, fightId: String, name: String): Boolean {
+    private suspend fun inviteFriends(api: GameApi, fightId: String, name: String, ids: List<Long>): Boolean {
         if (fightId.isBlank()) return true
-        val ids = try {
-            friendIds(api)
-        } catch (error: Stopped) {
-            throw error
-        } catch (error: Exception) {
-            logHospital("$name: друзей не прочитал: ${error.message ?: error.javaClass.simpleName}")
-            return true
-        }
         if (ids.isEmpty()) {
             logHospital("$name: друзей для приглашения нет")
             return true
@@ -597,6 +671,45 @@ private fun selfOf(fight: JSONObject): JSONObject? = fight.optJSONObject("self")
 
 private fun dealtOf(fight: JSONObject): Int = selfOf(fight)?.optInt("damage", 0) ?: 0
 
+private fun strikeLine(
+    name: String,
+    weaponId: String,
+    dose: Int,
+    before: Int,
+    response: JSONObject,
+    next: JSONObject,
+): String {
+    val hit = response.optJSONObject("hit")
+        ?: response.optJSONObject("strike")
+        ?: response.optJSONArray("hits")?.optJSONObject(0)
+    val damage = positiveNumber(hit, "damage")
+        ?: (dealtOf(next) - before).takeIf { it > 0 }
+        ?: positiveNumber(response, "damage")
+    val used = positiveNumber(hit, "pieces") ?: dose
+    val crit = if (strikeCrit(hit) || strikeCrit(response)) " крит" else ""
+    val amount = if (damage != null) "$damage " else ""
+    return "$name: удар $amount${hospitalTitle(weaponId)} x$used$crit"
+}
+
+private fun positiveNumber(obj: JSONObject?, key: String): Int? {
+    if (obj == null || !obj.has(key) || obj.isNull(key)) return null
+    val value = when (val raw = obj.opt(key)) {
+        is Int -> raw
+        is Long -> raw.toInt()
+        is Double -> raw.toInt()
+        is String -> raw.toIntOrNull()
+        else -> null
+    }
+    return value?.takeIf { it > 0 }
+}
+
+private fun strikeCrit(obj: JSONObject?): Boolean {
+    if (obj == null) return false
+    return listOf("critical", "isCrit", "crit").any { key ->
+        obj.has(key) && !obj.isNull(key) && obj.optBoolean(key)
+    }
+}
+
 private fun bossMaxOf(fight: JSONObject): Int {
     val nested = fight.optJSONObject("boss")?.optInt("maxHealth", 0) ?: 0
     if (nested > 0) return nested
@@ -610,20 +723,52 @@ private fun quotaReached(fight: JSONObject, percent: Int): Boolean {
     return dealtOf(fight) >= need
 }
 
-private fun cheapestWeapon(fight: JSONObject): String? {
+private fun cheapestWeapon(fight: JSONObject): HeldWeapon? {
     val weapons = selfOf(fight)?.optJSONObject("arsenal")?.optJSONArray("weapons") ?: return null
     var bestId = ""
     var bestDamage = Int.MAX_VALUE
+    var bestCount = 0
     for (index in 0 until weapons.length()) {
         val row = weapons.optJSONObject(index) ?: continue
-        if (row.optInt("count", 0) <= 0) continue
+        val count = row.optInt("count", 0)
+        if (count <= 0) continue
         val damage = row.optInt("damage", 0)
         if (damage in 1 until bestDamage) {
             bestDamage = damage
+            bestCount = count
             bestId = row.optString("id")
         }
     }
-    return bestId.ifBlank { null }
+    if (bestId.isBlank()) return null
+    return HeldWeapon(bestId, bestDamage, bestCount)
+}
+
+private fun strikeDose(fight: JSONObject, percent: Int, weapon: HeldWeapon): Int {
+    val stock = weapon.count.coerceAtLeast(1)
+    if (percent > rewardPercent && reachedShare(fight, rewardPercent)) return 1.coerceAtMost(stock)
+    val aim = if (percent > rewardPercent) rewardPercent else percent
+    val pieces = piecesStillNeeded(fight, aim, weapon.damage)
+    return strikePacks.lastOrNull { it <= pieces && it <= stock } ?: 1
+}
+
+private fun reachedShare(fight: JSONObject, percent: Int): Boolean {
+    val max = bossMaxOf(fight)
+    if (max <= 0) return false
+    return dealtOf(fight) >= ceil(max * percent / 100.0).toInt()
+}
+
+private fun strikeError(error: ApiError): String {
+    val code = (error.payload as? JSONObject)?.optString("error").orEmpty()
+    return code.ifBlank { error.message ?: "ошибка" }
+}
+
+private fun piecesStillNeeded(fight: JSONObject, percent: Int, hit: Int): Int {
+    if (hit <= 0) return 1
+    val max = bossMaxOf(fight)
+    if (max <= 0) return 1
+    val need = ceil(max * percent / 100.0).toInt()
+    val left = (need - dealtOf(fight)).coerceAtLeast(1)
+    return ceil(left / hit.toDouble()).toInt().coerceAtLeast(1)
 }
 
 private fun strongestMedicine(medicine: JSONArray?): String? {
@@ -659,6 +804,15 @@ private fun publishHospitalFight(fight: JSONObject, name: String) {
     val hpText = if (max > 0) "${groupHp(hp)}/${groupHp(max)}" else groupHp(hp)
     EngineRuntime.hospital.publishFight("Лечебница · $name · $hpText")
 }
+
+private class HeldWeapon(val id: String, val damage: Int, val count: Int)
+
+private class FriendLoad {
+    @Volatile var ready: Boolean = false
+    @Volatile var ids: List<Long>? = null
+}
+
+private data class InviteGate(val at: Long, val toldStop: Boolean, val toldClan: Boolean)
 
 private class FightOver : RuntimeException()
 
