@@ -455,7 +455,29 @@ fun hospitalUniqueLabel(item: HospitalUniqueDrop): String = when (item.kind) {
     else -> item.name.ifBlank { "трофей" }
 }
 
-fun parseHospitalBossCatalog(payloads: List<JSONObject>): HospitalBossCatalog {
+data class HospitalDropFlags(
+    val clothing: Set<Int> = emptySet(),
+    val ornaments: Set<Int> = emptySet(),
+    val loaded: Boolean = false,
+)
+
+fun clothingPieceDropped(item: JSONObject): Boolean {
+    if (item.optBoolean("unlockedByBoss")) return true
+    if (item.optJSONObject("playerState")?.optBoolean("unlockedByBoss") == true) return true
+    return item.optBoolean("unlocked")
+}
+
+fun ornamentPieceDropped(item: JSONObject): Boolean {
+    if (item.optBoolean("unlockedByBoss") || item.optBoolean("received")) return true
+    if (item.optJSONObject("playerState")?.optBoolean("unlockedByBoss") == true) return true
+    if (!item.has("unlocked")) return false
+    return item.optBoolean("unlocked")
+}
+
+fun parseHospitalBossCatalog(
+    payloads: List<JSONObject>,
+    drops: HospitalDropFlags = HospitalDropFlags(),
+): HospitalBossCatalog {
     if (payloads.isEmpty()) return HospitalBossCatalog()
     val open = payloads.first().optInt("openFloor", 1).coerceAtLeast(1)
     val floors = payloads.mapNotNull { payload ->
@@ -468,14 +490,14 @@ fun parseHospitalBossCatalog(payloads: List<JSONObject>): HospitalBossCatalog {
             title = title,
             isOpen = floor.optBoolean("isOpen", false),
             bosses = (0 until rows.length()).mapNotNull { index ->
-                rows.optJSONObject(index)?.let { parseHospitalBoss(it, title) }
+                rows.optJSONObject(index)?.let { parseHospitalBoss(it, title, drops) }
             },
         )
     }
     return HospitalBossCatalog(loaded = floors.isNotEmpty(), openFloor = open, floors = floors)
 }
 
-private fun parseHospitalBoss(row: JSONObject, floorTitle: String): HospitalBossView {
+private fun parseHospitalBoss(row: JSONObject, floorTitle: String, drops: HospitalDropFlags): HospitalBossView {
     val uniques = mutableListOf<HospitalUniqueDrop>()
     val sets = row.optJSONArray("clothingUnlocks")
     if (sets != null) {
@@ -486,11 +508,13 @@ private fun parseHospitalBoss(row: JSONObject, floorTitle: String): HospitalBoss
             for (pieceIndex in 0 until pieces.length()) {
                 val piece = pieces.optJSONObject(pieceIndex) ?: continue
                 val slot = piece.optString("name").ifBlank { "кусок" }
+                val itemId = piece.optInt("itemId", 0)
+                val dropped = if (drops.loaded && itemId > 0) itemId in drops.clothing else false
                 uniques.add(
                     HospitalUniqueDrop(
                         kind = "clothing",
                         name = if (setName.isBlank()) slot else "$setName · $slot",
-                        owned = piece.optBoolean("isOwned", false),
+                        owned = dropped,
                     ),
                 )
             }
@@ -504,11 +528,13 @@ private fun parseHospitalBoss(row: JSONObject, floorTitle: String): HospitalBoss
             for (index in 0 until pieces.length()) {
                 val piece = pieces.optJSONObject(index) ?: continue
                 val zone = piece.optInt("zoneId", 0)
+                val elementId = piece.optInt("elementId", 0)
+                val dropped = if (drops.loaded && elementId > 0) elementId in drops.ornaments else false
                 uniques.add(
                     HospitalUniqueDrop(
                         kind = "ornament",
                         name = if (zone > 0) "$setName · зона $zone" else setName,
-                        owned = piece.optBoolean("isOwned", false),
+                        owned = dropped,
                     ),
                 )
             }

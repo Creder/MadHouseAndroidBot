@@ -16,6 +16,9 @@ import madhouse.bot.data.hospitalTitle
 import madhouse.bot.data.JsonConfig
 import madhouse.bot.data.JsonFiles
 import madhouse.bot.data.normalizeHospitalDamage
+import madhouse.bot.data.HospitalDropFlags
+import madhouse.bot.data.clothingPieceDropped
+import madhouse.bot.data.ornamentPieceDropped
 import madhouse.bot.data.parseHospitalBossCatalog
 import madhouse.bot.data.parseHospitalSnapshot
 import madhouse.bot.data.productCount
@@ -591,7 +594,67 @@ fun loadHospitalBosses(api: GameApi): HospitalBossCatalog {
     for (floor in 2..open) {
         pages.add(api.obj("GET", "/api/clan-hub/bosses", query = "floor=$floor"))
     }
-    return parseHospitalBossCatalog(pages)
+    return parseHospitalBossCatalog(pages, loadHospitalDropFlags(api, pages))
+}
+
+private fun loadHospitalDropFlags(api: GameApi, pages: List<JSONObject>): HospitalDropFlags {
+    val clothing = mutableSetOf<Int>()
+    var clothingLoaded = false
+    for (category in 1..9) {
+        val payload = try {
+            api.obj("GET", "/api/clothing/by-category/$category")
+        } catch (_: Exception) {
+            continue
+        }
+        clothingLoaded = true
+        val items = payload.optJSONArray("items") ?: continue
+        for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            val itemId = item.optInt("itemId", item.optInt("id", 0))
+            if (itemId > 0 && clothingPieceDropped(item)) clothing += itemId
+        }
+    }
+    val ornaments = mutableSetOf<Int>()
+    var ornamentsLoaded = false
+    val setIds = linkedSetOf<Int>()
+    for (page in pages) {
+        val floors = page.optJSONArray("floors") ?: continue
+        for (floorIndex in 0 until floors.length()) {
+            val bosses = floors.optJSONObject(floorIndex)?.optJSONArray("bosses") ?: continue
+            for (bossIndex in 0 until bosses.length()) {
+                val setId = bosses.optJSONObject(bossIndex)?.optJSONObject("wardrobe")?.optInt("setId", 0) ?: 0
+                if (setId > 0) setIds += setId
+            }
+        }
+    }
+    for (setId in setIds) {
+        val payload = try {
+            api.obj("GET", "/api/ornaments/sets/$setId/zones")
+        } catch (_: Exception) {
+            continue
+        }
+        ornamentsLoaded = true
+        collectOrnamentDrops(payload, ornaments)
+    }
+    return HospitalDropFlags(
+        clothing = clothing,
+        ornaments = ornaments,
+        loaded = clothingLoaded || ornamentsLoaded,
+    )
+}
+
+private fun collectOrnamentDrops(node: Any?, into: MutableSet<Int>) {
+    when (node) {
+        is JSONObject -> {
+            val elementId = node.optInt("elementId", 0)
+            if (elementId > 0 && ornamentPieceDropped(node)) into += elementId
+            val keys = node.keys()
+            while (keys.hasNext()) collectOrnamentDrops(node.opt(keys.next()), into)
+        }
+        is JSONArray -> {
+            for (index in 0 until node.length()) collectOrnamentDrops(node.opt(index), into)
+        }
+    }
 }
 
 fun publishHospitalBosses(catalog: HospitalBossCatalog) {
