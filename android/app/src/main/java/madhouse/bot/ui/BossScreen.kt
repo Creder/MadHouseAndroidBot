@@ -281,6 +281,7 @@ fun BossScreen(viewModel: BossViewModel) {
                         refreshing = scanningHospital,
                         onRefresh = { viewModel.scanHospitalBosses() },
                         onFight = viewModel::setHospitalFight,
+                        onBoost = viewModel::setHospitalBoost,
                         onPick = viewModel::setHospitalBoss,
                         fightLine = hospitalFight,
                     )

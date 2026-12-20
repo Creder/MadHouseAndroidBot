@@ -70,6 +70,7 @@ data class HospitalBossPick(
 
 data class HospitalFightSettings(
     val damagePercent: Int = 3,
+    val boost: Boolean = false,
     val bosses: Map<Int, HospitalBossPick> = emptyMap(),
 ) {
     fun boss(id: Int): HospitalBossPick = bosses[id] ?: HospitalBossPick()

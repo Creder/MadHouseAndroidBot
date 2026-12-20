@@ -61,6 +61,7 @@ fun HospitalBossesTab(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onFight: (Int) -> Unit,
+    onBoost: (Boolean) -> Unit,
     onPick: (Int, HospitalBossPick) -> Unit,
     fightLine: String = "",
 ) {
@@ -94,6 +95,15 @@ fun HospitalBossesTab(
         ) { code ->
             onFight(code.toIntOrNull() ?: 3)
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = settings.boost, onCheckedChange = onBoost)
+            Text("Шок и медикамент раз в минуту")
+        }
+        Text(
+            "Пока не набран процент, сначала удар Электрошоком, затем медикамент. Перегрузка поднимает шанс крита, Адреналин усиливает удары. Повтор, когда минутное окно спадает.",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
         if (fightLine.isNotBlank()) {
             Text(
                 fightLine,

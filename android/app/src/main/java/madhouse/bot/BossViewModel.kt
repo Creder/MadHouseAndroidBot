@@ -522,6 +522,12 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(hospitalCraft = store.hospitalCraft) }
     }
 
+    fun setHospitalBoost(enabled: Boolean) {
+        val next = store.hospitalCraft.fights.copy(boost = enabled)
+        store.setHospitalCraft(store.hospitalCraft.withFights(next))
+        _uiState.update { it.copy(hospitalCraft = store.hospitalCraft) }
+    }
+
     fun setHospitalBoss(id: Int, pick: HospitalBossPick) {
         val invite = if (pick.invite == "all" || pick.invite == "clan") pick.invite else "none"
         val safe = pick.copy(

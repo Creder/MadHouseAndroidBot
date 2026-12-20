@@ -157,6 +157,7 @@ object JsonConfig {
 
     fun parseHospitalFights(node: JSONObject?): HospitalFightSettings {
         val damage = normalizeHospitalDamage(node?.optInt("damagePercent", 3) ?: 3)
+        val boost = yesFlag(node?.opt("boost"))
         val bossesNode = node?.optJSONObject("bosses")
         val bosses = mutableMapOf<Int, HospitalBossPick>()
         if (bossesNode != null) {
@@ -174,7 +175,7 @@ object JsonConfig {
                 )
             }
         }
-        return HospitalFightSettings(damage, bosses)
+        return HospitalFightSettings(damage, boost, bosses)
     }
 
     fun parsePvpSettings(root: JSONObject): PvpSettings {

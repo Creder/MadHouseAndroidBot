@@ -12,6 +12,7 @@ import madhouse.bot.data.HospitalCraftSettings
 import madhouse.bot.data.HospitalSnapshot
 import madhouse.bot.data.cleanText
 import madhouse.bot.data.hospitalLootName
+import madhouse.bot.data.hospitalStateOf
 import madhouse.bot.data.hospitalTitle
 import madhouse.bot.data.JsonConfig
 import madhouse.bot.data.JsonFiles
@@ -170,6 +171,7 @@ class HospitalFightLoop(
         var quota = false
         var toldStop = false
         var toldClan = false
+        var boostTold = ""
         var gateAt = 0L
         try {
         coroutineScope {
@@ -231,6 +233,25 @@ class HospitalFightLoop(
                 if (isDown(fight)) {
                     delay(2_000)
                     fight = refresh(api, fight) ?: return@coroutineScope
+                    continue
+                }
+            }
+            if (loadSettings().fights.boost && !isDown(fight)) {
+                val started = System.currentTimeMillis()
+                val boosted = applyBoost(api, fight, name, boostTold)
+                if (boosted.told != boostTold) boostTold = boosted.told
+                if (boosted.fight != null) {
+                    fight = boosted.fight
+                    rememberInvites(api, fight, name, invite, gateAt, toldStop, toldClan, friends).let {
+                        gateAt = it.at
+                        toldStop = it.toldStop
+                        toldClan = it.toldClan
+                    }
+                    if (boosted.rateLimited) {
+                        delay(rateLimitPauseMs)
+                    } else {
+                        pauseForStrike(started)
+                    }
                     continue
                 }
             }
@@ -585,6 +606,80 @@ class HospitalFightLoop(
 
     private fun catalogName(bossId: Int): String =
         EngineRuntime.hospital.bosses.value.floors.flatMap { it.bosses }.find { it.id == bossId }?.name.orEmpty()
+
+    private fun applyBoost(api: GameApi, start: JSONObject, name: String, told: String): BoostStep {
+        var fight = start
+        val talents = boostTalents(api)
+        var note = told
+        if (!talents.overload && !talents.adrenaline) {
+            if (note != "talents") {
+                logHospital("$name: усиление включено, но талантов Перегрузка и Адреналин нет")
+                note = "talents"
+            }
+            return BoostStep(null, note)
+        }
+        if (talents.overload && !windowActive(fight, "overload")) {
+            if (weaponCount(fight, "shock") <= 0) {
+                if (note != "shock") {
+                    logHospital("$name: для Перегрузки нет Электрошока")
+                    note = "shock"
+                }
+            } else {
+                val before = selfOf(fight)?.optInt("strikes", 0) ?: 0
+                val struck = strike(api, fight, "shock", 1, name)
+                if (struck == null) return BoostStep(fight, note, rateLimited = true)
+                val after = selfOf(struck)?.optInt("strikes", 0) ?: 0
+                if (after > before || windowActive(struck, "overload")) {
+                    return BoostStep(struck, note)
+                }
+                fight = struck
+                if (note != "shock-fail") {
+                    logHospital("$name: Электрошок для Перегрузки не прошёл, бью без этого усиления")
+                    note = "shock-fail"
+                }
+            }
+        }
+        if (talents.adrenaline && !windowActive(fight, "adrenaline")) {
+            val medicine = weakestMedicine(selfOf(fight)?.optJSONObject("arsenal")?.optJSONArray("medicines"))
+            if (medicine == null) {
+                if (note != "medicine") {
+                    logHospital("$name: для Адреналина нет медикамента")
+                    note = "medicine"
+                }
+            } else {
+                val used = useMedicine(api, fight, medicine, "$name: адреналин")
+                if (used != null) return BoostStep(used, note)
+                if (note != "medicine-fail") {
+                    logHospital("$name: медикамент для Адреналина не прошёл, бью без этого усиления")
+                    note = "medicine-fail"
+                }
+            }
+        }
+        return BoostStep(null, note)
+    }
+
+    private fun useMedicine(api: GameApi, fight: JSONObject, medicineId: String, logLine: String): JSONObject? {
+        val id = fight.optString("fightId")
+        if (id.isBlank()) return null
+        return try {
+            val response = api.obj(
+                "POST",
+                "/api/clan-hub/fights/$id/heal",
+                JSONObject().put("operationId", op("hub-heal")).put("medicineId", medicineId),
+            )
+            val err = response.optString("error")
+            if (response.opt("success") == false && isFightOverCode(err)) throw FightOver()
+            if (response.opt("success") == false) {
+                logHospital("$logLine: ${err.ifBlank { "отказ" }}")
+                null
+            } else {
+                logHospital("$logLine, ${hospitalTitle(medicineId)}")
+                response.optJSONObject("fight")
+            }
+        } catch (error: ApiError) {
+            if (isFightOver(error)) throw FightOver() else null
+        }
+    }
 }
 
 fun loadHospitalBosses(api: GameApi): HospitalBossCatalog {
@@ -832,6 +927,93 @@ private fun piecesStillNeeded(fight: JSONObject, percent: Int, hit: Int): Int {
     val need = ceil(max * percent / 100.0).toInt()
     val left = (need - dealtOf(fight)).coerceAtLeast(1)
     return ceil(left / hit.toDouble()).toInt().coerceAtLeast(1)
+}
+
+private class BoostStep(val fight: JSONObject?, val told: String, val rateLimited: Boolean = false)
+
+private class BoostTalents(val overload: Boolean, val adrenaline: Boolean)
+
+private fun boostTalents(api: GameApi): BoostTalents {
+    val state = try {
+        hospitalStateOf(api.obj("GET", "/api/clan-hub/state"))
+    } catch (_: Exception) {
+        return BoostTalents(false, false)
+    }
+    return BoostTalents(
+        overload = talentRank(state, "overload") > 0,
+        adrenaline = talentRank(state, "adrenaline") > 0,
+    )
+}
+
+private fun talentRank(state: JSONObject, id: String): Int {
+    val talents = state.optJSONObject("talents") ?: return 0
+    val keys = talents.keys()
+    var best = 0
+    while (keys.hasNext()) {
+        val rank = talents.optJSONObject(keys.next())?.optJSONObject("ranks")?.optInt(id, 0) ?: 0
+        if (rank > best) best = rank
+    }
+    return best
+}
+
+private fun windowActive(fight: JSONObject, key: String): Boolean {
+    val windows = selfOf(fight)?.optJSONObject("windows") ?: return false
+    if (!windows.has(key) || windows.isNull(key)) return false
+    return when (val raw = windows.opt(key)) {
+        is Boolean -> raw
+        is Number -> windowNumberActive(raw.toLong())
+        is String -> windowTextActive(raw)
+        is JSONObject -> windowObjectActive(raw)
+        else -> false
+    }
+}
+
+private fun windowNumberActive(value: Long): Boolean {
+    if (value <= 0L) return false
+    val now = System.currentTimeMillis()
+    return when {
+        value > 1_000_000_000_000L -> value > now
+        value > 1_000_000_000L -> value * 1000L > now
+        else -> true
+    }
+}
+
+private fun windowTextActive(raw: String): Boolean {
+    val text = raw.trim()
+    if (text.isEmpty() || text == "0" || text.equals("false", true)) return false
+    if (text.equals("true", true)) return true
+    return try {
+        Instant.parse(text).toEpochMilli() > System.currentTimeMillis()
+    } catch (_: Exception) {
+        true
+    }
+}
+
+private fun windowObjectActive(raw: JSONObject): Boolean {
+    if (raw.optBoolean("active")) return true
+    val ends = raw.optString("endsAt").ifBlank { raw.optString("until") }.ifBlank { raw.optString("expiresAt") }
+    if (ends.isNotBlank()) return windowTextActive(ends)
+    val remaining = raw.optLong("remainingMs", raw.optLong("remaining", 0L))
+    return remaining > 0L
+}
+
+private fun weaponCount(fight: JSONObject, id: String): Int {
+    val weapons = selfOf(fight)?.optJSONObject("arsenal")?.optJSONArray("weapons") ?: return 0
+    for (index in 0 until weapons.length()) {
+        val row = weapons.optJSONObject(index) ?: continue
+        if (row.optString("id") == id) return row.optInt("count", 0).coerceAtLeast(0)
+    }
+    return 0
+}
+
+private fun weakestMedicine(medicine: JSONArray?): String? {
+    if (medicine == null) return null
+    val have = mutableSetOf<String>()
+    for (index in 0 until medicine.length()) {
+        val row = medicine.optJSONObject(index) ?: continue
+        if (row.optInt("count", 0) > 0) have += row.optString("id")
+    }
+    return listOf("zelenka", "bandage", "drip").firstOrNull { it in have }
 }
 
 private fun strongestMedicine(medicine: JSONArray?): String? {
