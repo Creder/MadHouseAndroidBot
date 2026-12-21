@@ -689,10 +689,10 @@ fun loadHospitalBosses(api: GameApi): HospitalBossCatalog {
     for (floor in 2..open) {
         pages.add(api.obj("GET", "/api/clan-hub/bosses", query = "floor=$floor"))
     }
-    return parseHospitalBossCatalog(pages, loadHospitalDropFlags(api, pages))
+    return parseHospitalBossCatalog(pages, loadHospitalDropFlags(api))
 }
 
-private fun loadHospitalDropFlags(api: GameApi, pages: List<JSONObject>): HospitalDropFlags {
+private fun loadHospitalDropFlags(api: GameApi): HospitalDropFlags {
     val clothing = mutableSetOf<Int>()
     var clothingLoaded = false
     for (category in 1..9) {
@@ -711,23 +711,12 @@ private fun loadHospitalDropFlags(api: GameApi, pages: List<JSONObject>): Hospit
     }
     val ornaments = mutableSetOf<Int>()
     var ornamentsLoaded = false
-    val setIds = linkedSetOf<Int>()
-    for (page in pages) {
-        val floors = page.optJSONArray("floors") ?: continue
-        for (floorIndex in 0 until floors.length()) {
-            val bosses = floors.optJSONObject(floorIndex)?.optJSONArray("bosses") ?: continue
-            for (bossIndex in 0 until bosses.length()) {
-                val setId = bosses.optJSONObject(bossIndex)?.optJSONObject("wardrobe")?.optInt("setId", 0) ?: 0
-                if (setId > 0) setIds += setId
-            }
-        }
-    }
-    for (setId in setIds) {
+    for (zoneId in 1..ornamentZoneCount) {
         val payload = try {
-            api.obj("GET", "/api/ornaments/sets/$setId/zones")
+            ornamentZonePayload(api.request("GET", "/api/ornaments/zones/$zoneId"))
         } catch (_: Exception) {
             continue
-        }
+        } ?: continue
         ornamentsLoaded = true
         collectOrnamentDrops(payload, ornaments)
     }
@@ -738,17 +727,20 @@ private fun loadHospitalDropFlags(api: GameApi, pages: List<JSONObject>): Hospit
     )
 }
 
-private fun collectOrnamentDrops(node: Any?, into: MutableSet<Int>) {
-    when (node) {
-        is JSONObject -> {
-            val elementId = node.optInt("elementId", 0)
-            if (elementId > 0 && ornamentPieceDropped(node)) into += elementId
-            val keys = node.keys()
-            while (keys.hasNext()) collectOrnamentDrops(node.opt(keys.next()), into)
-        }
-        is JSONArray -> {
-            for (index in 0 until node.length()) collectOrnamentDrops(node.opt(index), into)
-        }
+private const val ornamentZoneCount = 15
+
+private fun ornamentZonePayload(raw: Any?): JSONObject? = when (raw) {
+    is JSONObject -> raw
+    is JSONArray -> JSONObject().put("items", raw)
+    else -> null
+}
+
+private fun collectOrnamentDrops(payload: JSONObject, into: MutableSet<Int>) {
+    val items = payload.optJSONArray("items") ?: return
+    for (index in 0 until items.length()) {
+        val item = items.optJSONObject(index) ?: continue
+        val elementId = item.optInt("elementId", item.optInt("id", 0))
+        if (elementId > 0 && ornamentPieceDropped(item)) into += elementId
     }
 }
 
