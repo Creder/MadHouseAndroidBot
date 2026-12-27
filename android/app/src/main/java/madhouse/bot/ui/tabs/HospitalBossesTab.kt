@@ -1,6 +1,7 @@
 package madhouse.bot.ui.tabs
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +27,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -83,18 +85,9 @@ fun HospitalBossesTab(
 ) {
     var edited by remember { mutableStateOf<HospitalBossView?>(null) }
     var confirmClearQueue by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     val queuedBosses = catalog.floors.flatMap { it.bosses }.filter { settings.boss(it.id).enabled }
     val queueCount = queuedBosses.size
-    val weaponLine = if (!snapshot.loaded) {
-        "Склад ещё не прочитан"
-    } else {
-        listOf("scalpel", "syringe", "shock").joinToString("\n") { id ->
-            val count = snapshot.productCount(id)
-            val hit = snapshot.products.find { it.id == id }?.damage ?: 0
-            val hitText = if (hit > 0) ", удар $hit" else ""
-            "${hospitalTitle(id)} на складе: $count$hitText"
-        }
-    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -102,44 +95,28 @@ fun HospitalBossesTab(
             .padding(horizontal = 12.dp),
     ) {
         HintTitle(title = "Боссы", hint = hospitalBossHint)
-        ChoiceRow(
-            "Входить, если хватает на",
-            listOf("3" to "3% здоровья", "10" to "10% здоровья"),
-            normalizeHospitalDamage(settings.damagePercent).toString(),
-        ) { code ->
-            onFight(code.toIntOrNull() ?: 3)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = settings.boostShock, onCheckedChange = onBoostShock)
-            Text("Усиление шокером", modifier = Modifier.weight(1f))
-            HintButton(
-                title = "Усиление шокером",
-                text = "Раз в минуту, пока не набран процент: удар Электрошоком x1. Перегрузка поднимает шанс крита на минуту.",
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = settings.boostMedicine, onCheckedChange = onBoostMedicine)
-            Text("Усиление аптечкой", modifier = Modifier.weight(1f))
-            HintButton(
-                title = "Усиление аптечкой",
-                text = "В начале боя один удар слабейшей пушкой, чтобы упало здоровье, затем медикамент. Дальше аптечка без этого удара: на нуле здоровья и когда минутное усиление закончилось, пока не набран процент.",
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(onClick = { showSettings = true }, modifier = Modifier.weight(1f)) {
+                Text("Общее")
+            }
+            OutlinedButton(
+                onClick = onRefresh,
+                enabled = !refreshing,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(if (refreshing) "Сканирую…" else "Скан боссов")
+            }
         }
         if (fightLine.isNotBlank()) {
             Text(
                 fightLine,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(bottom = 8.dp),
+                modifier = Modifier.padding(vertical = 8.dp),
             )
-        }
-        Text(
-            weaponLine,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(bottom = 8.dp),
-        )
-        Button(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.fillMaxWidth()) {
-            Text(if (refreshing) "Сканирую…" else "Скан боссов")
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -196,7 +173,7 @@ fun HospitalBossesTab(
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             catalog.floors.forEach { floor ->
                 val floorOpen = floorExpanded[floor.floor] ?: false
@@ -255,6 +232,78 @@ fun HospitalBossesTab(
                 edited = null
             },
         )
+    }
+    if (showSettings) {
+        HospitalFightSettingsSheet(
+            settings = settings,
+            snapshot = snapshot,
+            onDismiss = { showSettings = false },
+            onFight = onFight,
+            onBoostShock = onBoostShock,
+            onBoostMedicine = onBoostMedicine,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HospitalFightSettingsSheet(
+    settings: HospitalFightSettings,
+    snapshot: HospitalSnapshot,
+    onDismiss: () -> Unit,
+    onFight: (Int) -> Unit,
+    onBoostShock: (Boolean) -> Unit,
+    onBoostMedicine: (Boolean) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val weaponLine = if (!snapshot.loaded) {
+        "Склад ещё не прочитан"
+    } else {
+        listOf("scalpel", "syringe", "shock").joinToString("\n") { id ->
+            val count = snapshot.productCount(id)
+            val hit = snapshot.products.find { it.id == id }?.damage ?: 0
+            val hitText = if (hit > 0) ", удар $hit" else ""
+            "${hospitalTitle(id)} на складе: $count$hitText"
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+        ) {
+            Text("Общее", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(12.dp))
+            ChoiceRow(
+                "Входить, если хватает на",
+                listOf("3" to "3% здоровья", "10" to "10% здоровья"),
+                normalizeHospitalDamage(settings.damagePercent).toString(),
+            ) { code ->
+                onFight(code.toIntOrNull() ?: 3)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = settings.boostShock, onCheckedChange = onBoostShock)
+                Text("Усиление шокером", modifier = Modifier.weight(1f))
+                HintButton(
+                    title = "Усиление шокером",
+                    text = "Раз в минуту, пока не набран процент: удар Электрошоком x1. Перегрузка поднимает шанс крита на минуту.",
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = settings.boostMedicine, onCheckedChange = onBoostMedicine)
+                Text("Усиление аптечкой", modifier = Modifier.weight(1f))
+                HintButton(
+                    title = "Усиление аптечкой",
+                    text = "В начале боя один удар слабейшей пушкой, чтобы упало здоровье, затем медикамент. Дальше аптечка без этого удара: на нуле здоровья и когда минутное усиление закончилось, пока не набран процент.",
+                )
+            }
+            Text(
+                weaponLine,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
+            )
+        }
     }
 }
 
