@@ -27,7 +27,6 @@ import madhouse.bot.data.HospitalBossCatalog
 import madhouse.bot.data.HospitalBossPick
 import madhouse.bot.data.HospitalCraftPick
 import madhouse.bot.data.HospitalCrewPick
-import madhouse.bot.data.GameStats
 import madhouse.bot.data.HospitalSnapshot
 import madhouse.bot.data.normalizeHospitalDamage
 import madhouse.bot.data.normalizeStop
@@ -47,7 +46,6 @@ import madhouse.bot.engine.domain.PlayerCard
 import madhouse.bot.engine.domain.parseStatProgressFromMe
 import madhouse.bot.engine.domain.loadMutagenChests
 import madhouse.bot.engine.domain.logDice
-import madhouse.bot.engine.domain.loadGameStats
 import madhouse.bot.engine.domain.loadHospitalBosses
 import madhouse.bot.engine.domain.publishHospital
 import madhouse.bot.engine.domain.publishHospitalBosses
@@ -73,8 +71,6 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     private val scanningBossesFlow = MutableStateFlow(false)
     private val scanningGearFlow = MutableStateFlow(false)
     private val scanningHospitalFlow = MutableStateFlow(false)
-    private val scanningStatsFlow = MutableStateFlow(false)
-    private val statsFlow = MutableStateFlow(GameStats())
     private val toastFlow = MutableStateFlow<String?>(null)
 
     val scanningWorks: StateFlow<Boolean> = scanningWorksFlow
@@ -82,8 +78,6 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     val scanningBosses: StateFlow<Boolean> = scanningBossesFlow
     val scanningGear: StateFlow<Boolean> = scanningGearFlow
     val scanningHospital: StateFlow<Boolean> = scanningHospitalFlow
-    val scanningStats: StateFlow<Boolean> = scanningStatsFlow
-    val gameStats: StateFlow<GameStats> = statsFlow.asStateFlow()
 
     val battle: StateFlow<BattleSnapshot> = EngineRuntime.bridge.battle
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BattleSnapshot())
@@ -567,29 +561,6 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } finally {
                 scanningHospitalFlow.value = false
-            }
-        }
-    }
-
-    fun refreshGameStats() {
-        if (scanningStatsFlow.value) return
-        val app = getApplication<Application>()
-        viewModelScope.launch(Dispatchers.IO) {
-            scanningStatsFlow.value = true
-            try {
-                val token = BotEngine.freshToken(app)
-                if (token.isBlank()) {
-                    statsFlow.value = GameStats(error = "Нет сессии — импортируй ключ или Telegram")
-                    return@launch
-                }
-                val api = GameApi(token, { BotEngine.renewToken(app) }, { false })
-                statsFlow.value = loadGameStats(api)
-            } catch (error: Exception) {
-                statsFlow.value = statsFlow.value.copy(
-                    error = error.message ?: "Статистику не прочитал",
-                )
-            } finally {
-                scanningStatsFlow.value = false
             }
         }
     }
