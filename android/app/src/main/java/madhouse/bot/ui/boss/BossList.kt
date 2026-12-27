@@ -66,6 +66,7 @@ fun BossList(
     toast: String?,
     bossLog: List<String>,
     floorExpanded: androidx.compose.runtime.snapshots.SnapshotStateMap<Int, Boolean>,
+    sessionKills: Map<Int, Int> = emptyMap(),
     onGlobals: () -> Unit,
     onBoss: (BossRow) -> Unit,
 ) {
@@ -223,7 +224,11 @@ fun BossList(
                                 )
                             }
                             items(block.bosses, key = { it.id }) { boss ->
-                                BossCard(boss = boss, onClick = { onBoss(boss) })
+                                BossCard(
+                                    boss = boss,
+                                    sessionKills = sessionKills[boss.id] ?: 0,
+                                    onClick = { onBoss(boss) },
+                                )
                             }
                         }
                     }
@@ -233,7 +238,7 @@ fun BossList(
     }
 
 @Composable
-private fun BossCard(boss: BossRow, onClick: () -> Unit) {
+private fun BossCard(boss: BossRow, sessionKills: Int, onClick: () -> Unit) {
     var lootOpen by remember(boss.id) { mutableStateOf(false) }
     val reward = rewardText(boss)
     val dropsDone = boss.allUniqueDropsCollected()
@@ -269,6 +274,7 @@ private fun BossCard(boss: BossRow, onClick: () -> Unit) {
                     }
                 }
                 Text(killsLine(boss.killCount))
+                Text(madhouse.bot.data.sessionKillsLine(sessionKills))
                 Text(
                     dropLine,
                     style = MaterialTheme.typography.bodySmall,

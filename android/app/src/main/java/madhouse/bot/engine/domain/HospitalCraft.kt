@@ -16,6 +16,7 @@ import madhouse.bot.data.hospitalOrderReady
 import madhouse.bot.data.hospitalStateOf
 import madhouse.bot.data.hospitalTitle
 import madhouse.bot.data.parseHospitalSnapshot
+import madhouse.bot.data.withCatalog
 import madhouse.bot.data.resolveHospitalAmount
 import madhouse.bot.data.resolveSortieDuration
 import madhouse.bot.data.resolveSortieProduct
@@ -30,7 +31,8 @@ import java.time.Instant
 fun publishHospital(payload: JSONObject) {
     val state = hospitalStateOf(payload)
     state.optJSONObject("player")?.let { EngineRuntime.player.noteFight(it) }
-    EngineRuntime.hospital.publish(parseHospitalSnapshot(state))
+    val parsed = parseHospitalSnapshot(state)
+    EngineRuntime.hospital.publish(parsed.withCatalog(EngineRuntime.hospital.catalog.value, state))
 }
 
 fun runHospitalCraft(api: GameApi, settings: HospitalCraftSettings, stopped: () -> Boolean) {
@@ -38,6 +40,7 @@ fun runHospitalCraft(api: GameApi, settings: HospitalCraftSettings, stopped: () 
     if (stopped()) throw Stopped()
     var state = hospitalStateOf(api.obj("GET", "/api/clan-hub/state"))
     publishHospital(state)
+    EngineRuntime.hospital.postActivity("Лечебница · создание")
     for (spec in hospitalCraftProducts) {
         if (stopped()) throw Stopped()
         val pick = settings.pick(spec.id)
@@ -66,7 +69,11 @@ private fun stepHospital(current: JSONObject, title: String, block: () -> JSONOb
     } catch (error: Stopped) {
         throw error
     } catch (error: Exception) {
-        logHospital("$title: ${error.message ?: error.javaClass.simpleName}")
+        if (title.startsWith("Бригада")) {
+            logHospitalCrew("$title: ${error.message ?: error.javaClass.simpleName}")
+        } else {
+            logHospitalCraft("$title: ${error.message ?: error.javaClass.simpleName}")
+        }
         current
     }
 }
@@ -84,7 +91,7 @@ private fun advanceHospital(
     val order = product.order
     if (order != null) {
         if (order.productId.isNotBlank() && order.productId != spec.id) {
-            logHospital("${spec.title}: комната занята «${hospitalTitle(order.productId)}»")
+            logHospitalCraft("${spec.title}: комната занята «${hospitalTitle(order.productId)}»")
             return state
         }
         if (!hospitalOrderReady(order)) return state
@@ -116,12 +123,12 @@ private fun startHospital(
             .put("amount", amount),
     )
     if (response.opt("success") == false) {
-        logHospital("${spec.title}: не запустил пачку: ${response.optString("error").ifBlank { "отказ" }}")
+        logHospitalCraft("${spec.title}: не запустил пачку: ${response.optString("error").ifBlank { "отказ" }}")
         return previous
     }
     val seconds = product.packs.find { it.amount == amount }?.seconds ?: amount * product.craftSeconds
     val shifted = if (saved > 0 && saved != amount) ", в настройках было $saved" else ""
-    logHospital("${spec.title}: пачка $amount за ${formatHospitalDuration(seconds)}$shifted")
+    logHospitalCraft("${spec.title}: пачка $amount за ${formatHospitalDuration(seconds)}$shifted")
     return hospitalStateOf(response)
 }
 
@@ -139,7 +146,7 @@ private fun collectHospital(
             .put("buildingKey", buildingKey),
     )
     if (response.opt("success") == false) {
-        logHospital("${spec.title}: не забрал: ${response.optString("error").ifBlank { "отказ" }}")
+        logHospitalCraft("${spec.title}: не забрал: ${response.optString("error").ifBlank { "отказ" }}")
         return previous
     }
     val result = response.optJSONObject("result")
@@ -148,7 +155,7 @@ private fun collectHospital(
     val count = result?.optInt("count", -1) ?: -1
     val bonus = if (extra > 0) ", бонус $extra" else ""
     val stock = if (count >= 0) ", на складе $count" else ""
-    logHospital("${spec.title}: забрал $got$bonus$stock")
+    logHospitalCraft("${spec.title}: забрал $got$bonus$stock")
     return hospitalStateOf(response)
 }
 
@@ -165,7 +172,7 @@ private fun assembleHospital(api: GameApi, state: JSONObject, spec: HospitalProd
             .put("amount", amount),
     )
     if (response.opt("success") == false) {
-        logHospital("${spec.title}: не собрал за ресурсы: ${response.optString("error").ifBlank { "отказ" }}")
+        logHospitalCraft("${spec.title}: не собрал за ресурсы: ${response.optString("error").ifBlank { "отказ" }}")
         return state
     }
     val result = response.optJSONObject("result")
@@ -174,7 +181,7 @@ private fun assembleHospital(api: GameApi, state: JSONObject, spec: HospitalProd
     val count = result?.optInt("count", -1) ?: -1
     val bonus = if (extra > 0) ", бонус $extra" else ""
     val stock = if (count >= 0) ", на складе $count" else ""
-    logHospital("${spec.title}: за ресурсы $got$bonus$stock")
+    logHospitalCraft("${spec.title}: за ресурсы $got$bonus$stock")
     return hospitalStateOf(response)
 }
 
@@ -213,13 +220,13 @@ private fun sendCrew(api: GameApi, index: Int, pick: HospitalCrewPick, previous:
             .put("crew", index),
     )
     if (response.opt("success") == false) {
-        logHospital("Бригада ${index + 1}: не ушла: ${response.optString("error").ifBlank { "отказ" }}")
+        logHospitalCrew("Бригада ${index + 1}: не ушла: ${response.optString("error").ifBlank { "отказ" }}")
         return previous
     }
     val result = response.optJSONObject("result")
     val amount = result?.optInt("amount", 0) ?: 0
     val shifted = if (pick.durationMs > 0 && pick.durationMs != durationMs) ", в настройках был другой срок" else ""
-    logHospital(
+    logHospitalCrew(
         "Бригада ${index + 1}: ${hospitalTitle(productId)} на ${formatHospitalDuration((durationMs / 1000).toInt())}, ждёт $amount$shifted",
     )
     return hospitalStateOf(response)
@@ -234,7 +241,7 @@ private fun collectCrew(api: GameApi, index: Int, previous: JSONObject): JSONObj
             .put("crew", index),
     )
     if (response.opt("success") == false) {
-        logHospital("Бригада ${index + 1}: не забрала добычу: ${response.optString("error").ifBlank { "отказ" }}")
+        logHospitalCrew("Бригада ${index + 1}: не забрала добычу: ${response.optString("error").ifBlank { "отказ" }}")
         return previous
     }
     val result = response.optJSONObject("result")
@@ -243,7 +250,7 @@ private fun collectCrew(api: GameApi, index: Int, previous: JSONObject): JSONObj
     val lost = result?.optInt("lost", 0) ?: 0
     val stock = if (stored >= 0) ", на склад $stored" else ""
     val drop = if (lost > 0) ", потеряла $lost" else ""
-    logHospital("Бригада ${index + 1}: принесла $got$stock$drop")
+    logHospitalCrew("Бригада ${index + 1}: принесла $got$stock$drop")
     return hospitalStateOf(response)
 }
 
@@ -263,7 +270,7 @@ class HospitalSupplyLoop(
             } catch (error: Stopped) {
                 break
             } catch (error: Exception) {
-                logHospital("создание: ${error.message ?: error.javaClass.simpleName}")
+                logHospitalCraft("создание: ${error.message ?: error.javaClass.simpleName}")
                 supplyPollMs
             }
             delay(wait)
@@ -272,8 +279,10 @@ class HospitalSupplyLoop(
 
     private fun pass(api: GameApi): Long {
         val settings = loadSettings()
-        if (!settings.supplyEnabled()) return supplyPollMs
-        runHospitalCraft(api, settings, stopped)
+        runHospitalBuild(api, stopped)
+        if (settings.supplyEnabled()) {
+            runHospitalCraft(api, settings, stopped)
+        }
         return waitAfter(EngineRuntime.hospital.snapshot.value)
     }
 
@@ -296,6 +305,10 @@ private fun waitAfter(snapshot: HospitalSnapshot): Long {
     for (crew in snapshot.gate.crews) {
         if (crew.state != "out" && crew.state != "back") continue
         val end = endMillis(crew.endsAt) ?: continue
+        if (end + 2_000L < soonest) soonest = end + 2_000L
+    }
+    snapshot.job?.endsAt?.let { iso ->
+        val end = endMillis(iso) ?: return@let
         if (end + 2_000L < soonest) soonest = end + 2_000L
     }
     if (soonest == Long.MAX_VALUE) return supplyPollMs

@@ -14,4 +14,8 @@ enum class LogChannel {
     Pvp,
     Drop,
     Hospital,
+    HospitalCraft,
+    HospitalCrew,
+    HospitalFight,
+    HospitalBuild,
 }

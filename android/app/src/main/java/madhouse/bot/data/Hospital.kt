@@ -70,7 +70,8 @@ data class HospitalBossPick(
 
 data class HospitalFightSettings(
     val damagePercent: Int = 3,
-    val boost: Boolean = false,
+    val boostShock: Boolean = false,
+    val boostMedicine: Boolean = false,
     val bosses: Map<Int, HospitalBossPick> = emptyMap(),
 ) {
     fun boss(id: Int): HospitalBossPick = bosses[id] ?: HospitalBossPick()
@@ -180,6 +181,10 @@ data class HospitalSnapshot(
     val serverTime: String = "",
     val products: List<HospitalProductView> = emptyList(),
     val gate: HospitalGateView = HospitalGateView(),
+    val buildings: List<HospitalBuildingView> = emptyList(),
+    val job: HospitalBuildJob? = null,
+    val builders: Int = 1,
+    val catalogVersion: String = "",
 )
 
 fun formatHospitalDuration(totalSeconds: Int): String {
@@ -295,12 +300,22 @@ fun parseHospitalSnapshot(payload: JSONObject): HospitalSnapshot {
             upgradeEndsAt = job?.optString("endsAt").orEmpty(),
         )
     }
+    val buildJobs = hospitalJobsOf(state)
     return HospitalSnapshot(
         loaded = true,
         serverTime = state.optString("serverTime"),
         products = views,
         gate = parseGate(state.optJSONObject("gate"), state.optString("serverTime")),
+        buildings = hospitalBuildingViews(state, HospitalUpgradeCatalog()),
+        job = buildJobs.firstOrNull { !hospitalJobReady(it.endsAt) } ?: buildJobs.firstOrNull(),
+        builders = state.optInt("builders", 1).coerceAtLeast(1),
+        catalogVersion = state.opt("catalogVersion")?.toString()?.trim().orEmpty(),
     )
+}
+
+fun HospitalSnapshot.withCatalog(catalog: HospitalUpgradeCatalog, state: JSONObject): HospitalSnapshot {
+    if (!loaded) return this
+    return copy(buildings = hospitalBuildingViews(state, catalog))
 }
 
 private fun parseGate(gate: JSONObject?, serverTime: String): HospitalGateView {

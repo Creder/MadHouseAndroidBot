@@ -32,6 +32,7 @@ import madhouse.bot.data.resolveSortieProduct
 import madhouse.bot.data.unlockedSortieDurations
 import madhouse.bot.ui.components.ChannelJournal
 import madhouse.bot.ui.components.ChoiceRow
+import madhouse.bot.ui.components.HintTitle
 
 @Composable
 fun HospitalCrewsTab(
@@ -49,10 +50,9 @@ fun HospitalCrewsTab(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp),
     ) {
-        Text(
-            "На базе бригада срезает урон боссов. В вылазке ищет ресурс оружия: дольше срок — больше добычи. Открытые сроки зависят от уровня ворот.",
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(vertical = 8.dp),
+        HintTitle(
+            title = "Бригады",
+            hint = "На базе бригада срезает урон боссов. В вылазке ищет ресурс оружия: дольше срок — больше добычи. Открытые сроки зависят от уровня ворот.",
         )
         Button(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.fillMaxWidth()) {
             Text(if (refreshing) "Обновляю…" else "Обновить комнаты")

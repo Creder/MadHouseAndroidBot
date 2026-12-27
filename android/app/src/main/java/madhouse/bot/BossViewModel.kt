@@ -46,6 +46,7 @@ import madhouse.bot.engine.domain.PlayerCard
 import madhouse.bot.engine.domain.parseStatProgressFromMe
 import madhouse.bot.engine.domain.loadMutagenChests
 import madhouse.bot.engine.domain.logDice
+import madhouse.bot.engine.domain.ensureHospitalCatalog
 import madhouse.bot.engine.domain.loadHospitalBosses
 import madhouse.bot.engine.domain.publishHospital
 import madhouse.bot.engine.domain.publishHospitalBosses
@@ -131,6 +132,22 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     val hospitalLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
         .map { rows -> rows.filter { it.first == LogChannel.Hospital }.map { it.second }.takeLast(120) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val hospitalCraftLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
+        .map { rows -> rows.filter { it.first == LogChannel.HospitalCraft }.map { it.second }.takeLast(120) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val hospitalCrewLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
+        .map { rows -> rows.filter { it.first == LogChannel.HospitalCrew }.map { it.second }.takeLast(120) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val hospitalFightLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
+        .map { rows -> rows.filter { it.first == LogChannel.HospitalFight }.map { it.second }.takeLast(120) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val hospitalBuildLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
+        .map { rows -> rows.filter { it.first == LogChannel.HospitalBuild }.map { it.second }.takeLast(120) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val sessionKills: StateFlow<Map<Int, Int>> = EngineRuntime.bridge.sessionKills
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    val hospitalSessionKills: StateFlow<Map<Int, Int>> = EngineRuntime.hospital.sessionKills
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
     val hospital: StateFlow<HospitalSnapshot> = EngineRuntime.hospital.snapshot
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HospitalSnapshot())
     val hospitalBosses: StateFlow<HospitalBossCatalog> = EngineRuntime.hospital.bosses
@@ -522,8 +539,14 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(hospitalCraft = store.hospitalCraft) }
     }
 
-    fun setHospitalBoost(enabled: Boolean) {
-        val next = store.hospitalCraft.fights.copy(boost = enabled)
+    fun setHospitalBoostShock(enabled: Boolean) {
+        val next = store.hospitalCraft.fights.copy(boostShock = enabled)
+        store.setHospitalCraft(store.hospitalCraft.withFights(next))
+        _uiState.update { it.copy(hospitalCraft = store.hospitalCraft) }
+    }
+
+    fun setHospitalBoostMedicine(enabled: Boolean) {
+        val next = store.hospitalCraft.fights.copy(boostMedicine = enabled)
         store.setHospitalCraft(store.hospitalCraft.withFights(next))
         _uiState.update { it.copy(hospitalCraft = store.hospitalCraft) }
     }
@@ -579,7 +602,12 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 val api = GameApi(token, { BotEngine.renewToken(app) }, { false })
-                publishHospital(api.obj("GET", "/api/clan-hub/state"))
+                val state = api.obj("GET", "/api/clan-hub/state")
+                ensureHospitalCatalog(
+                    api,
+                    (state.optJSONObject("state") ?: state).opt("catalogVersion")?.toString()?.trim().orEmpty(),
+                )
+                publishHospital(state)
                 withContext(Dispatchers.Main) { toastFlow.value = "Комнаты лечебницы обновлены" }
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
@@ -627,6 +655,16 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     fun updateBoss(row: BossRow) {
         store.updateBoss(row.id, row.enabled, row.approach, row.invite, row.stop)
         _uiState.update { it.copy(floors = groupBosses(store.rows)) }
+    }
+
+    fun clearHospitalQueue() {
+        val current = store.hospitalCraft
+        val had = current.fights.bosses.count { it.value.enabled }
+        if (had == 0) return
+        val cleared = current.fights.bosses.mapValues { (_, pick) -> pick.copy(enabled = false) }
+        store.setHospitalCraft(current.withFights(current.fights.copy(bosses = cleared)))
+        _uiState.update { it.copy(hospitalCraft = store.hospitalCraft) }
+        toastFlow.value = "Очередь лечебницы сброшена ($had)"
     }
 
     fun clearBossQueue() {

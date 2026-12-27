@@ -98,6 +98,7 @@ import madhouse.bot.ui.tabs.CharacterTab
 import madhouse.bot.ui.tabs.CasinoTab
 import madhouse.bot.ui.tabs.GearTab
 import madhouse.bot.ui.tabs.HospitalBossesTab
+import madhouse.bot.ui.tabs.HospitalBuildTab
 import madhouse.bot.ui.tabs.HospitalCraftTab
 import madhouse.bot.ui.tabs.HospitalCrewsTab
 import madhouse.bot.ui.tabs.HospitalLootTab
@@ -138,7 +139,12 @@ fun BossScreen(viewModel: BossViewModel) {
     val hospitalFight by viewModel.hospitalFight.collectAsStateWithLifecycle()
     val hospital by viewModel.hospital.collectAsStateWithLifecycle()
     val hospitalBosses by viewModel.hospitalBosses.collectAsStateWithLifecycle()
-    val hospitalLog by viewModel.hospitalLog.collectAsStateWithLifecycle()
+    val hospitalCraftLog by viewModel.hospitalCraftLog.collectAsStateWithLifecycle()
+    val hospitalCrewLog by viewModel.hospitalCrewLog.collectAsStateWithLifecycle()
+    val hospitalFightLog by viewModel.hospitalFightLog.collectAsStateWithLifecycle()
+    val hospitalBuildLog by viewModel.hospitalBuildLog.collectAsStateWithLifecycle()
+    val sessionKills by viewModel.sessionKills.collectAsStateWithLifecycle()
+    val hospitalSessionKills by viewModel.hospitalSessionKills.collectAsStateWithLifecycle()
     val scanningHospital by viewModel.scanningHospital.collectAsStateWithLifecycle()
     val engineRunning by viewModel.engineRunning.collectAsStateWithLifecycle()
     val engineActivity by viewModel.engineActivity.collectAsStateWithLifecycle()
@@ -173,13 +179,14 @@ fun BossScreen(viewModel: BossViewModel) {
     val floorExpanded = remember { mutableStateMapOf<Int, Boolean>() }
     var section by remember { mutableIntStateOf(0) }
     val pagerState = rememberPagerState(pageCount = { 9 })
-    val hospitalPager = rememberPagerState(pageCount = { 4 })
+    val hospitalPager = rememberPagerState(pageCount = { 5 })
+    val hospitalFloorExpanded = remember { mutableStateMapOf<Int, Boolean>() }
     val scope = rememberCoroutineScope()
     val pages = listOf(
         "Персонаж", "Боссы", "Работенка", "Прокачка", "Заначки",
         "Катализаторы", "Казино", "PVP", "Дроп",
     )
-    val hospitalPages = listOf("Создание", "Бригады", "Боссы", "Дроп")
+    val hospitalPages = listOf("Создание", "Бригады", "Постройки", "Боссы", "Дроп")
 
     Scaffold(
         topBar = {
@@ -260,7 +267,7 @@ fun BossScreen(viewModel: BossViewModel) {
                     0 -> HospitalCraftTab(
                         settings = ui.hospitalCraft,
                         snapshot = hospital,
-                        log = hospitalLog,
+                        log = hospitalCraftLog,
                         refreshing = scanningHospital,
                         onRefresh = { viewModel.refreshHospital() },
                         onPick = viewModel::setHospitalProduct,
@@ -268,22 +275,32 @@ fun BossScreen(viewModel: BossViewModel) {
                     1 -> HospitalCrewsTab(
                         crews = ui.hospitalCraft.crews,
                         snapshot = hospital,
-                        log = hospitalLog,
+                        log = hospitalCrewLog,
                         refreshing = scanningHospital,
                         onRefresh = { viewModel.refreshHospital() },
                         onPick = viewModel::setHospitalCrew,
                     )
-                    2 -> HospitalBossesTab(
+                    2 -> HospitalBuildTab(
+                        snapshot = hospital,
+                        log = hospitalBuildLog,
+                        refreshing = scanningHospital,
+                        onRefresh = { viewModel.refreshHospital() },
+                    )
+                    3 -> HospitalBossesTab(
                         settings = ui.hospitalCraft.fights,
                         catalog = hospitalBosses,
                         snapshot = hospital,
-                        log = hospitalLog,
+                        log = hospitalFightLog,
                         refreshing = scanningHospital,
                         onRefresh = { viewModel.scanHospitalBosses() },
                         onFight = viewModel::setHospitalFight,
-                        onBoost = viewModel::setHospitalBoost,
+                        onBoostShock = viewModel::setHospitalBoostShock,
+                        onBoostMedicine = viewModel::setHospitalBoostMedicine,
                         onPick = viewModel::setHospitalBoss,
+                        onClearQueue = viewModel::clearHospitalQueue,
                         fightLine = hospitalFight,
+                        sessionKills = hospitalSessionKills,
+                        floorExpanded = hospitalFloorExpanded,
                     )
                     else -> HospitalLootTab(hospitalDrops)
                 }
@@ -323,6 +340,7 @@ fun BossScreen(viewModel: BossViewModel) {
                     toast = toast,
                     bossLog = bossLog,
                     floorExpanded = floorExpanded,
+                    sessionKills = sessionKills,
                     onGlobals = { showGlobals = true },
                     onBoss = { editedBoss = it },
                 )
@@ -393,6 +411,7 @@ fun BossScreen(viewModel: BossViewModel) {
     editedBoss?.let { boss ->
         BossSettingsSheet(
             boss = boss,
+            sessionKills = sessionKills[boss.id] ?: 0,
             onDismiss = { editedBoss = null },
             onSave = { saved ->
                 viewModel.updateBoss(saved)

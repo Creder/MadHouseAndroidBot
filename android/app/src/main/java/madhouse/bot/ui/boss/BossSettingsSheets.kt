@@ -42,6 +42,7 @@ import madhouse.bot.ui.components.ToggleRow
 @Composable
 fun BossSettingsSheet(
     boss: BossRow,
+    sessionKills: Int = 0,
     onDismiss: () -> Unit,
     onSave: (BossRow) -> Unit,
 ) {
@@ -60,6 +61,7 @@ fun BossSettingsSheet(
         ) {
             Text(boss.name, style = MaterialTheme.typography.titleLarge)
             Text(killsLine(boss.killCount))
+            Text(madhouse.bot.data.sessionKillsLine(sessionKills))
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = enabled, onCheckedChange = { enabled = it })

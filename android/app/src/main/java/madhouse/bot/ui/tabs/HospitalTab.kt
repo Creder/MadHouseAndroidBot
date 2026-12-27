@@ -29,6 +29,7 @@ import madhouse.bot.data.hospitalPackLabel
 import madhouse.bot.data.resolveHospitalAmount
 import madhouse.bot.ui.components.ChannelJournal
 import madhouse.bot.ui.components.ChoiceRow
+import madhouse.bot.ui.components.HintTitle
 
 @Composable
 fun HospitalCraftTab(
@@ -46,10 +47,9 @@ fun HospitalCraftTab(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp),
     ) {
-        Text(
-            "За время — пока бот запущен и не в бою. Пачка берётся из комнаты. За ресурсы собирается всё, что уже есть, сразу и без очереди. Зелёнка, бинт и капельница делят одну комнату только на время.",
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(vertical = 8.dp),
+        HintTitle(
+            title = "Создание",
+            hint = "За время — пока бот запущен и не в бою. Пачка берётся из комнаты. За ресурсы собирается всё, что уже есть, сразу и без очереди. Зелёнка, бинт и капельница делят одну комнату только на время.",
         )
         Button(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.fillMaxWidth()) {
             Text(if (refreshing) "Обновляю…" else "Обновить комнаты")

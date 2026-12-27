@@ -10,8 +10,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -19,6 +23,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -29,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,10 +53,16 @@ import madhouse.bot.data.hospitalUniqueLabel
 import madhouse.bot.data.killsLine
 import madhouse.bot.data.labelOf
 import madhouse.bot.data.normalizeHospitalDamage
+import madhouse.bot.data.sessionKillsLine
 import madhouse.bot.data.stopLabels
 import madhouse.bot.data.productCount
 import madhouse.bot.ui.components.ChannelJournal
 import madhouse.bot.ui.components.ChoiceRow
+import madhouse.bot.ui.components.HintButton
+import madhouse.bot.ui.components.HintTitle
+
+private const val hospitalBossHint =
+    "Бои идут параллельно основной игре. На каждом боссе отдельно: ходить по приглашениям или создавать бой самому. Сначала берём приглашение на босса из очереди, и только если таких нет — создаём бой на выбранных. Друзей зовём только в свой бой, сразу после создания и дальше раз в 31 секунду, пока у босса больше половины здоровья. Входим, если суммарный урон Скальпеля, Аминазина и Электрошока закрывает выбранный процент здоровья этого босса. В бою сначала тратится более слабое. В чужой комнате должно быть место и до конца больше 3 минут. Когда уникальный лут собран, босс снимается с очереди."
 
 @Composable
 fun HospitalBossesTab(
@@ -61,11 +73,18 @@ fun HospitalBossesTab(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onFight: (Int) -> Unit,
-    onBoost: (Boolean) -> Unit,
+    onBoostShock: (Boolean) -> Unit,
+    onBoostMedicine: (Boolean) -> Unit,
     onPick: (Int, HospitalBossPick) -> Unit,
+    onClearQueue: () -> Unit,
     fightLine: String = "",
+    sessionKills: Map<Int, Int> = emptyMap(),
+    floorExpanded: SnapshotStateMap<Int, Boolean>,
 ) {
     var edited by remember { mutableStateOf<HospitalBossView?>(null) }
+    var confirmClearQueue by remember { mutableStateOf(false) }
+    val queuedBosses = catalog.floors.flatMap { it.bosses }.filter { settings.boss(it.id).enabled }
+    val queueCount = queuedBosses.size
     val weaponLine = if (!snapshot.loaded) {
         "Склад ещё не прочитан"
     } else {
@@ -80,14 +99,9 @@ fun HospitalBossesTab(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp),
     ) {
-        Text(
-            "Бои идут параллельно основной игре. На каждом боссе отдельно: ходить по приглашениям или создавать бой самому. Сначала берём приглашение на босса из очереди, и только если таких нет — создаём бой на выбранных. Друзей зовём только в свой бой. Входим, если суммарный урон Скальпеля, Аминазина и Электрошока закрывает выбранный процент здоровья этого босса. В бою сначала тратится более слабое. В чужой комнате должно быть место и до конца больше 3 минут. Когда уникальный лут собран, босс снимается с очереди.",
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(vertical = 8.dp),
-        )
+        HintTitle(title = "Боссы", hint = hospitalBossHint)
         ChoiceRow(
             "Входить, если хватает на",
             listOf("3" to "3% здоровья", "10" to "10% здоровья"),
@@ -96,14 +110,21 @@ fun HospitalBossesTab(
             onFight(code.toIntOrNull() ?: 3)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = settings.boost, onCheckedChange = onBoost)
-            Text("Шок и медикамент раз в минуту")
+            Checkbox(checked = settings.boostShock, onCheckedChange = onBoostShock)
+            Text("Усиление шокером", modifier = Modifier.weight(1f))
+            HintButton(
+                title = "Усиление шокером",
+                text = "Раз в минуту, пока не набран процент: удар Электрошоком x1. Перегрузка поднимает шанс крита на минуту.",
+            )
         }
-        Text(
-            "Пока не набран процент, сначала удар Электрошоком, затем медикамент. Перегрузка поднимает шанс крита, Адреналин усиливает удары. Повтор, когда минутное окно спадает.",
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(bottom = 8.dp),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = settings.boostMedicine, onCheckedChange = onBoostMedicine)
+            Text("Усиление аптечкой", modifier = Modifier.weight(1f))
+            HintButton(
+                title = "Усиление аптечкой",
+                text = "В начале боя один удар слабейшей пушкой, чтобы упало здоровье, затем медикамент. Дальше аптечка без этого удара: на нуле здоровья и когда минутное усиление закончилось, пока не набран процент.",
+            )
+        }
         if (fightLine.isNotBlank()) {
             Text(
                 fightLine,
@@ -120,6 +141,51 @@ fun HospitalBossesTab(
         Button(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.fillMaxWidth()) {
             Text(if (refreshing) "Сканирую…" else "Скан боссов")
         }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "В очереди: $queueCount",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = { confirmClearQueue = true },
+                enabled = queueCount > 0,
+            ) {
+                Text("Сбросить очередь")
+            }
+        }
+        if (confirmClearQueue) {
+            AlertDialog(
+                onDismissRequest = { confirmClearQueue = false },
+                title = { Text("Сбросить очередь?") },
+                text = {
+                    Text(
+                        "Снимется «В очереди» у всех боссов лечебницы ($queueCount). " +
+                            "Текущий бой, если идёт, доиграет; новых боссов бот не возьмёт.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            onClearQueue()
+                            confirmClearQueue = false
+                        },
+                    ) {
+                        Text("Сбросить")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmClearQueue = false }) {
+                        Text("Отмена")
+                    }
+                },
+            )
+        }
         ChannelJournal("Бои лечебницы", log)
         if (!catalog.loaded) {
             Text(
@@ -128,19 +194,53 @@ fun HospitalBossesTab(
                 modifier = Modifier.padding(bottom = 8.dp),
             )
         }
-        catalog.floors.forEach { floor ->
-            Text(
-                floor.title + if (floor.isOpen) "" else " · закрыт",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-            )
-            floor.bosses.forEach { boss ->
-                HospitalBossCard(
-                    boss = boss,
-                    pick = settings.boss(boss.id),
-                    onClick = { edited = boss },
-                )
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+        ) {
+            catalog.floors.forEach { floor ->
+                val floorOpen = floorExpanded[floor.floor] ?: false
+                val queued = floor.bosses.count { settings.boss(it.id).enabled }
+                item(key = "floor-${floor.floor}-${floor.title}") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { floorExpanded[floor.floor] = !floorOpen }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            floor.title + if (floor.isOpen) "" else " · закрыт",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        if (queued > 0) {
+                            Text(
+                                "в очереди $queued",
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(end = 8.dp),
+                            )
+                        }
+                        Icon(
+                            if (floorOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                        )
+                    }
+                }
+                if (floorOpen) {
+                    floor.bosses.forEach { boss ->
+                        item(key = "boss-${boss.id}") {
+                            HospitalBossCard(
+                                boss = boss,
+                                pick = settings.boss(boss.id),
+                                sessionKills = sessionKills[boss.id] ?: 0,
+                                onClick = { edited = boss },
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -148,6 +248,7 @@ fun HospitalBossesTab(
         HospitalBossSheet(
             boss = boss,
             pick = settings.boss(boss.id),
+            sessionKills = sessionKills[boss.id] ?: 0,
             onDismiss = { edited = null },
             onSave = { pick ->
                 onPick(boss.id, pick)
@@ -161,6 +262,7 @@ fun HospitalBossesTab(
 private fun HospitalBossCard(
     boss: HospitalBossView,
     pick: HospitalBossPick,
+    sessionKills: Int,
     onClick: () -> Unit,
 ) {
     var lootOpen by remember(boss.id) { mutableStateOf(false) }
@@ -185,6 +287,7 @@ private fun HospitalBossCard(
                     if (pick.enabled) Text("в очереди", color = MaterialTheme.colorScheme.primary)
                 }
                 Text(killsLine(boss.wins))
+                Text(sessionKillsLine(sessionKills))
                 Text(
                     boss.uniqueCountLine(),
                     style = MaterialTheme.typography.bodySmall,
@@ -262,6 +365,7 @@ private fun HospitalBossCard(
 private fun HospitalBossSheet(
     boss: HospitalBossView,
     pick: HospitalBossPick,
+    sessionKills: Int,
     onDismiss: () -> Unit,
     onSave: (HospitalBossPick) -> Unit,
 ) {
@@ -281,6 +385,7 @@ private fun HospitalBossSheet(
         ) {
             Text(boss.name, style = MaterialTheme.typography.titleLarge)
             Text(killsLine(boss.wins))
+            Text(sessionKillsLine(sessionKills))
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = enabled, onCheckedChange = { enabled = it })

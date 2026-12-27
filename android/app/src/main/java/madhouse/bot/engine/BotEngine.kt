@@ -11,7 +11,8 @@ import madhouse.bot.auth.readToken
 import madhouse.bot.auth.tokenFile
 import madhouse.bot.engine.domain.HospitalFightLoop
 import madhouse.bot.engine.domain.HospitalSupplyLoop
-import madhouse.bot.engine.domain.logHospital
+import madhouse.bot.engine.domain.logHospitalCraft
+import madhouse.bot.engine.domain.logHospitalFight
 import madhouse.bot.engine.loop.BossRunner
 import madhouse.bot.engine.network.GameApi
 import madhouse.bot.engine.network.tokenFresh
@@ -52,7 +53,7 @@ object BotEngine {
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Throwable) {
-                        logHospital("бой остановился: ${error.message ?: error.javaClass.simpleName}")
+                        logHospitalFight("бой остановился: ${error.message ?: error.javaClass.simpleName}")
                     }
                 }
                 val supply = scope.launch {
@@ -61,7 +62,7 @@ object BotEngine {
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Throwable) {
-                        logHospital("создание остановилось: ${error.message ?: error.javaClass.simpleName}")
+                        logHospitalCraft("создание остановилось: ${error.message ?: error.javaClass.simpleName}")
                     }
                 }
                 try {

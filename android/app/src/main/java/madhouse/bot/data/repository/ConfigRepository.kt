@@ -153,7 +153,8 @@ class ConfigRepository(filesDir: File) {
             node.put("crews", crews)
             val fights = JSONObject()
                 .put("damagePercent", normalizeHospitalDamage(next.fights.damagePercent))
-                .put("boost", JsonConfig.yesNo(next.fights.boost))
+                .put("boostShock", JsonConfig.yesNo(next.fights.boostShock))
+                .put("boostMedicine", JsonConfig.yesNo(next.fights.boostMedicine))
             val bosses = JSONObject()
             for ((id, pick) in next.fights.bosses.toSortedMap()) {
                 val invite = if (pick.invite == "all" || pick.invite == "clan") pick.invite else "none"

@@ -239,6 +239,8 @@ fun killsLine(count: Int): String {
     return "убит $count $word"
 }
 
+fun sessionKillsLine(count: Int): String = "за сессию: $count"
+
 private const val BOSSES_PER_BLOCK = 2
 
 /** Same map as rf_bot.constants.FLOOR_BOSSES. Records saved before a floor was scanned have no floor. */

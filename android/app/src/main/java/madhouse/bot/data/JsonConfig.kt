@@ -157,7 +157,9 @@ object JsonConfig {
 
     fun parseHospitalFights(node: JSONObject?): HospitalFightSettings {
         val damage = normalizeHospitalDamage(node?.optInt("damagePercent", 3) ?: 3)
-        val boost = yesFlag(node?.opt("boost"))
+        val legacyBoost = yesFlag(node?.opt("boost"))
+        val boostShock = if (node?.has("boostShock") == true) yesFlag(node.opt("boostShock")) else legacyBoost
+        val boostMedicine = if (node?.has("boostMedicine") == true) yesFlag(node.opt("boostMedicine")) else legacyBoost
         val bossesNode = node?.optJSONObject("bosses")
         val bosses = mutableMapOf<Int, HospitalBossPick>()
         if (bossesNode != null) {
@@ -175,7 +177,7 @@ object JsonConfig {
                 )
             }
         }
-        return HospitalFightSettings(damage, boost, bosses)
+        return HospitalFightSettings(damage, boostShock, boostMedicine, bosses)
     }
 
     fun parsePvpSettings(root: JSONObject): PvpSettings {

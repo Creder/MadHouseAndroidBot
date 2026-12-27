@@ -329,7 +329,10 @@ private fun finish(
     val reward = settled?.optJSONObject("reward") ?: battle.optJSONObject("reward")
     val drops = reward?.optJSONArray("drops")
     val health = battle.n("bossHealth") ?: settled?.n("bossHealth")
-    if (status.equals("won", true) || (health != null && health <= 0)) db.recordKill(bossId)
+    if (status.equals("won", true) || (health != null && health <= 0)) {
+        db.recordKill(bossId)
+        EngineRuntime.bridge.addSessionKill(bossId)
+    }
     val noted = if (drops != null) db.applyReward(bossId, drops) else emptyList()
     if (drops != null && hasStashIngredient(drops)) {
         try {

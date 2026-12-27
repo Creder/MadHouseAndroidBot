@@ -13,6 +13,7 @@ import madhouse.bot.data.BattleSnapshot
 import madhouse.bot.data.CasinoCombo
 import madhouse.bot.data.HospitalBossCatalog
 import madhouse.bot.data.HospitalSnapshot
+import madhouse.bot.data.HospitalUpgradeCatalog
 import madhouse.bot.data.MutagenChestCard
 import madhouse.bot.data.applyLeaderboardDamage
 import madhouse.bot.data.applySelfBattleStats
@@ -45,12 +46,15 @@ object EngineRuntime {
         bridge.clearSessionDrops()
         bridge.clearHospitalDrops()
         hospital.clearFight()
+        hospital.clearSessionKills()
+        bridge.clearSessionKills()
         bridge.postActivity("Запуск…")
     }
 
     fun onEngineStopped() {
         battlePanel.clear()
         hospital.clearFight()
+        hospital.postActivity("")
         bridge.postRunning(false)
         bridge.postActivity("Стоит")
     }
@@ -62,6 +66,7 @@ object EngineRuntime {
         private val _engineRunning = MutableStateFlow(false)
         private val _sessionDrops = MutableStateFlow<List<String>>(emptyList())
         private val _hospitalDrops = MutableStateFlow<List<String>>(emptyList())
+        private val _sessionKills = MutableStateFlow<Map<Int, Int>>(emptyMap())
         private val _dropsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         private val _activity = MutableStateFlow("Стоит")
         private val uniqueDropListeners = CopyOnWriteArrayList<(String) -> Unit>()
@@ -76,6 +81,7 @@ object EngineRuntime {
         val engineRunning: StateFlow<Boolean> = _engineRunning.asStateFlow()
         val sessionDrops: StateFlow<List<String>> = _sessionDrops.asStateFlow()
         val hospitalDrops: StateFlow<List<String>> = _hospitalDrops.asStateFlow()
+        val sessionKills: StateFlow<Map<Int, Int>> = _sessionKills.asStateFlow()
         val activity: StateFlow<String> = _activity.asStateFlow()
         val dropsChanged: SharedFlow<Unit> = _dropsChanged.asSharedFlow()
 
@@ -159,6 +165,20 @@ object EngineRuntime {
         fun clearSessionDrops() {
             val clear = { _sessionDrops.value = emptyList() }
             if (Looper.myLooper() == Looper.getMainLooper()) clear() else main.post(clear)
+        }
+
+        fun clearSessionKills() {
+            val clear = { _sessionKills.value = emptyMap() }
+            if (Looper.myLooper() == Looper.getMainLooper()) clear() else main.post(clear)
+        }
+
+        fun addSessionKill(bossId: Int) {
+            if (bossId <= 0) return
+            val add = {
+                val current = _sessionKills.value
+                _sessionKills.value = current + (bossId to ((current[bossId] ?: 0) + 1))
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) add() else main.post(add)
         }
 
         fun clearHospitalDrops() {
@@ -280,6 +300,14 @@ object EngineRuntime {
         val snapshot: StateFlow<HospitalSnapshot> = _snapshot.asStateFlow()
         private val _bosses = MutableStateFlow(HospitalBossCatalog())
         val bosses: StateFlow<HospitalBossCatalog> = _bosses.asStateFlow()
+        private val _catalog = MutableStateFlow(HospitalUpgradeCatalog())
+        val catalog: StateFlow<HospitalUpgradeCatalog> = _catalog.asStateFlow()
+        private val _sessionKills = MutableStateFlow<Map<Int, Int>>(emptyMap())
+        val sessionKills: StateFlow<Map<Int, Int>> = _sessionKills.asStateFlow()
+        private val _activity = MutableStateFlow("")
+        val activity: StateFlow<String> = _activity.asStateFlow()
+        private val _fightNotify = MutableStateFlow("")
+        val fightNotify: StateFlow<String> = _fightNotify.asStateFlow()
 
         fun publish(next: HospitalSnapshot) {
             _snapshot.value = next
@@ -289,15 +317,42 @@ object EngineRuntime {
             _bosses.value = next
         }
 
+        fun publishCatalog(next: HospitalUpgradeCatalog) {
+            _catalog.value = next
+        }
+
         private val _fightStatus = MutableStateFlow("")
         val fightStatus: StateFlow<String> = _fightStatus.asStateFlow()
 
-        fun publishFight(text: String) {
+        fun publishFight(text: String, notify: String = text) {
             _fightStatus.value = text.trim()
+            _fightNotify.value = notify.trim()
         }
 
         fun clearFight() {
             _fightStatus.value = ""
+            _fightNotify.value = ""
+            if (_activity.value.startsWith("Лечебница · бой")) _activity.value = ""
+        }
+
+        fun postActivity(text: String) {
+            _activity.value = text.trim()
+        }
+
+        fun clearSessionKills() {
+            _sessionKills.value = emptyMap()
+        }
+
+        fun addSessionKill(bossId: Int) {
+            if (bossId <= 0) return
+            val current = _sessionKills.value
+            _sessionKills.value = current + (bossId to ((current[bossId] ?: 0) + 1))
+        }
+
+        fun statusLine(): String {
+            val fight = _fightNotify.value.trim()
+            if (fight.isNotBlank()) return fight
+            return _activity.value.trim()
         }
     }
 
