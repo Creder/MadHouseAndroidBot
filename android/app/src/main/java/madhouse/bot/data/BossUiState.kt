@@ -1,5 +1,7 @@
 package madhouse.bot.data
 
+import madhouse.bot.event.EventFightSettings
+
 /**
  * Снимок данных store после группировки для UI (один источник правды во ViewModel).
  */
@@ -19,6 +21,7 @@ data class BossUiState(
     val statProgress: StatUpgradeProgress = StatUpgradeProgress(),
     val pvpSettings: PvpSettings = PvpSettings(),
     val hospitalCraft: HospitalCraftSettings = HospitalCraftSettings(),
+    val eventFight: EventFightSettings = EventFightSettings(),
     val settings: GlobalSettings = GlobalSettings(),
     val message: String? = null,
     val setup: SetupSnapshot = SetupSnapshot(),

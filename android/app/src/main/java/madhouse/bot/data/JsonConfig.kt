@@ -1,5 +1,6 @@
 package madhouse.bot.data
 
+import madhouse.bot.event.EventFightSettings
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -178,6 +179,16 @@ object JsonConfig {
             }
         }
         return HospitalFightSettings(damage, boostShock, boostMedicine, bosses)
+    }
+
+    fun parseEventSettings(root: JSONObject?): EventFightSettings {
+        val node = root?.optJSONObject("event")
+        val currency = node?.optString("gift_currency").orEmpty().trim()
+        return EventFightSettings(
+            enabled = yesFlag(node?.opt("enabled")),
+            giftSpinEnabled = yesFlag(node?.opt("gift_spin_enabled")),
+            giftCurrency = if (currency == "dollar") "dollar" else "flakes",
+        )
     }
 
     fun parsePvpSettings(root: JSONObject): PvpSettings {

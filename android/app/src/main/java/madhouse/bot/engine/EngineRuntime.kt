@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import madhouse.bot.data.BattleParticipant
 import madhouse.bot.data.BattleSnapshot
 import madhouse.bot.data.CasinoCombo
+import madhouse.bot.event.EventSnapshot
 import madhouse.bot.data.HospitalBossCatalog
 import madhouse.bot.data.HospitalSnapshot
 import madhouse.bot.data.HospitalUpgradeCatalog
@@ -39,6 +40,7 @@ object EngineRuntime {
     val chests = ChestState()
     val casino = CasinoState()
     val hospital = HospitalState()
+    val event = EventState()
     val battlePanel = BattlePanelState()
 
     fun onEngineStarting() {
@@ -47,6 +49,8 @@ object EngineRuntime {
         bridge.clearHospitalDrops()
         hospital.clearFight()
         hospital.clearSessionKills()
+        event.clearFight()
+        event.clearSessionKills()
         bridge.clearSessionKills()
         bridge.postActivity("Запуск…")
     }
@@ -55,6 +59,7 @@ object EngineRuntime {
         battlePanel.clear()
         hospital.clearFight()
         hospital.postActivity("")
+        event.clearFight()
         bridge.postRunning(false)
         bridge.postActivity("Стоит")
     }
@@ -293,6 +298,41 @@ object EngineRuntime {
             if (price > 0) _chipPrice.value = price
             if (hub.optJSONObject("wallet") != null) EngineRuntime.player.noteFight(hub)
         }
+    }
+
+    class EventState {
+        private val _snapshot = MutableStateFlow(EventSnapshot())
+        val snapshot: StateFlow<EventSnapshot> = _snapshot.asStateFlow()
+        private val _sessionKills = MutableStateFlow(0)
+        val sessionKills: StateFlow<Int> = _sessionKills.asStateFlow()
+        private val _fightStatus = MutableStateFlow("")
+        val fightStatus: StateFlow<String> = _fightStatus.asStateFlow()
+        private val _fightNotify = MutableStateFlow("")
+        val fightNotify: StateFlow<String> = _fightNotify.asStateFlow()
+
+        fun publish(next: EventSnapshot) {
+            _snapshot.value = next
+        }
+
+        fun publishFight(text: String, notify: String = text) {
+            _fightStatus.value = text.trim()
+            _fightNotify.value = notify.trim()
+        }
+
+        fun clearFight() {
+            _fightStatus.value = ""
+            _fightNotify.value = ""
+        }
+
+        fun clearSessionKills() {
+            _sessionKills.value = 0
+        }
+
+        fun addSessionKill() {
+            _sessionKills.value = _sessionKills.value + 1
+        }
+
+        fun statusLine(): String = _fightNotify.value.trim()
     }
 
     class HospitalState {

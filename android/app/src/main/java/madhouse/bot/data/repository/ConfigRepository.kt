@@ -2,6 +2,7 @@ package madhouse.bot.data.repository
 
 import madhouse.bot.data.BotConfig
 import madhouse.bot.data.DiceSettings
+import madhouse.bot.event.EventFightSettings
 import madhouse.bot.data.GlobalSettings
 import madhouse.bot.data.HospitalCraftSettings
 import madhouse.bot.data.hospitalCraftProducts
@@ -109,6 +110,18 @@ class ConfigRepository(filesDir: File) {
                     .put("madness", JsonConfig.yesNo(next.madness))
                     .put("aggression", JsonConfig.yesNo(next.aggression))
                     .put("rage", JsonConfig.yesNo(next.rage)),
+            )
+        }
+    }
+
+    fun writeEvent(next: EventFightSettings) {
+        updateJson { root ->
+            root.put(
+                "event",
+                JSONObject()
+                    .put("enabled", JsonConfig.yesNo(next.enabled))
+                    .put("gift_spin_enabled", JsonConfig.yesNo(next.giftSpinEnabled))
+                    .put("gift_currency", next.giftCurrency),
             )
         }
     }

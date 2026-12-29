@@ -51,7 +51,7 @@ fun ensureDailyPvpEnergyRefill(
     onDayTracked(today)
 }
 
-/** PVP после боя с боссом: докупка, пока энергия за пилюли, затем бои. После баксов — только своя энергия. */
+/** PVP в простое главного цикла (нет активного боя с боссом): докупка за пилюли, затем бои. После баксов — только своя энергия. */
 fun runPvpAfterBoss(
     api: GameApi,
     settings: PvpSettings,

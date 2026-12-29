@@ -31,6 +31,7 @@ import madhouse.bot.engine.domain.runMutagenChests
 import madhouse.bot.engine.domain.runMutagens
 import madhouse.bot.engine.domain.runWorks
 import madhouse.bot.engine.domain.extraDelay
+import madhouse.bot.engine.domain.logPvp
 import madhouse.bot.engine.domain.runPvpAfterBoss
 import madhouse.bot.engine.domain.sleepMs
 import madhouse.bot.engine.network.ApiError
@@ -87,6 +88,7 @@ class BossRunner(private val context: Context) {
         var nextWorksAt = 0L
         var nextChestsAt = 0L
         var nextCraftAt = 0L
+        var nextPvpAt = 0L
         try {
             while (!stop) {
                 try {
@@ -156,10 +158,12 @@ class BossRunner(private val context: Context) {
                             nextWorksAt,
                             nextChestsAt,
                             nextCraftAt,
+                            nextPvpAt,
                         )
                         nextWorksAt = due.worksAt
                         nextChestsAt = due.chestsAt
                         nextCraftAt = due.craftAt
+                        nextPvpAt = due.pvpAt
                     }
                     if (order.isEmpty() && current == null) {
                         setEngineActivity("Очередь пуста")
@@ -378,14 +382,6 @@ class BossRunner(private val context: Context) {
                             stopped,
                         )
                     }
-                    if (settingsNow.pvp.enabled) {
-                        runPvpAfterBoss(
-                            api,
-                            settingsNow.pvp,
-                            stopped,
-                            settingsNow.medkitCurrency,
-                        )
-                    }
                     current = null
                     announced = null
                     priority = false
@@ -417,8 +413,8 @@ class BossRunner(private val context: Context) {
     }
 
     /**
-     * Работы, ящики и крафт только когда боя нет, тем же клиентом, что и удары.
-     * Пока ждём приглашение, повтор ограничен теми же паузами, что раньше были у отдельных циклов.
+     * Работы, ящики, крафт и PVP — только когда активного боя с боссом нет.
+     * Срабатывает и при пустой очереди, и пока ждём приглашение; повтор с теми же паузами.
      */
     private fun runBetweenBattles(
         api: GameApi,
@@ -427,10 +423,12 @@ class BossRunner(private val context: Context) {
         worksAt: Long,
         chestsAt: Long,
         craftAt: Long,
+        pvpAt: Long,
     ): SideDue {
         var nextWorks = worksAt
         var nextChests = chestsAt
         var nextCraft = craftAt
+        var nextPvp = pvpAt
         val now = System.currentTimeMillis()
         if (now >= nextChests) {
             try {
@@ -477,7 +475,17 @@ class BossRunner(private val context: Context) {
                 nextCraft = System.currentTimeMillis() + 3_000
             }
         }
-        return SideDue(nextWorks, nextChests, nextCraft)
+        if (settings.pvp.enabled && now >= nextPvp) {
+            try {
+                runPvpAfterBoss(api, settings.pvp, stopped, settings.medkitCurrency)
+            } catch (error: Stopped) {
+                throw error
+            } catch (error: Exception) {
+                logPvp("ошибка: ${error.message ?: error.javaClass.simpleName}")
+            }
+            nextPvp = System.currentTimeMillis() + 60_000
+        }
+        return SideDue(nextWorks, nextChests, nextCraft, nextPvp)
     }
 
     private fun pauseAfterFault() {
@@ -699,4 +707,4 @@ class BossRunner(private val context: Context) {
 
 }
 
-private data class SideDue(val worksAt: Long, val chestsAt: Long, val craftAt: Long)
+private data class SideDue(val worksAt: Long, val chestsAt: Long, val craftAt: Long, val pvpAt: Long)

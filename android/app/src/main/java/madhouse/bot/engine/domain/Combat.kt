@@ -539,7 +539,11 @@ private fun drinkOnce(
     return true
 }
 
-fun repairIfBroken(api: GameApi, stopped: () -> Boolean): Boolean {
+fun repairIfBroken(
+    api: GameApi,
+    stopped: () -> Boolean,
+    log: (String) -> Unit = ::logBattle,
+): Boolean {
     val payload = api.obj("GET", "/api/clothing/by-category/1")
     val items = payload.optJSONArray("items") ?: return true
     var weapon: JSONObject? = null
@@ -551,7 +555,7 @@ fun repairIfBroken(api: GameApi, stopped: () -> Boolean): Boolean {
     val dura = worn.obj("durability") ?: return true
     if (!dura.optBoolean("isBroken")) return true
     val id = worn.n("weaponId") ?: return false
-    logBattle("Чиню ${worn.optString("name")} #$id перед боем")
+    log("Чиню ${worn.optString("name")} #$id перед боем")
     val result = api.obj(
         "POST",
         "/api/weapons/repair",
@@ -560,10 +564,10 @@ fun repairIfBroken(api: GameApi, stopped: () -> Boolean): Boolean {
     if (result.opt("success") == false || result.obj("durability")
             ?.optBoolean("isBroken") == true
     ) {
-        logBattle("не починил оружие")
+        log("не починил оружие")
         return false
     }
-    logBattle("Починил оружие")
+    log("Починил оружие")
     return true
 }
 

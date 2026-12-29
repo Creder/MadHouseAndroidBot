@@ -31,6 +31,7 @@ fun logHospitalCraft(text: String) = EngineRuntime.bridge.postLog(LogChannel.Hos
 fun logHospitalCrew(text: String) = EngineRuntime.bridge.postLog(LogChannel.HospitalCrew, text)
 fun logHospitalFight(text: String) = EngineRuntime.bridge.postLog(LogChannel.HospitalFight, text)
 fun logHospitalBuild(text: String) = EngineRuntime.bridge.postLog(LogChannel.HospitalBuild, text)
+fun logEvent(text: String) = EngineRuntime.bridge.postLog(LogChannel.Event, text)
 fun logDrop(text: String) = EngineRuntime.bridge.postSessionDrop(text)
 
 fun setEngineActivity(text: String) = EngineRuntime.bridge.postActivity(text)

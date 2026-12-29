@@ -96,6 +96,7 @@ import madhouse.bot.ui.settings.SetupSheet
 import madhouse.bot.ui.settings.TelegramLoginDialog
 import madhouse.bot.ui.tabs.CharacterTab
 import madhouse.bot.ui.tabs.CasinoTab
+import madhouse.bot.ui.tabs.EventTab
 import madhouse.bot.ui.tabs.GearTab
 import madhouse.bot.ui.tabs.HospitalBossesTab
 import madhouse.bot.ui.tabs.HospitalBuildTab
@@ -134,6 +135,11 @@ fun BossScreen(viewModel: BossViewModel) {
     val pokerChipPrice by viewModel.pokerChipPrice.collectAsStateWithLifecycle()
     val pvpLog by viewModel.pvpLog.collectAsStateWithLifecycle()
     val pvpEnergy by viewModel.pvpEnergy.collectAsStateWithLifecycle()
+    val eventLog by viewModel.eventLog.collectAsStateWithLifecycle()
+    val event by viewModel.event.collectAsStateWithLifecycle()
+    val eventFight by viewModel.eventFight.collectAsStateWithLifecycle()
+    val eventSessionKills by viewModel.eventSessionKills.collectAsStateWithLifecycle()
+    val scanningEvent by viewModel.scanningEvent.collectAsStateWithLifecycle()
     val sessionDrops by viewModel.sessionDrops.collectAsStateWithLifecycle()
     val hospitalDrops by viewModel.hospitalDrops.collectAsStateWithLifecycle()
     val hospitalFight by viewModel.hospitalFight.collectAsStateWithLifecycle()
@@ -178,13 +184,13 @@ fun BossScreen(viewModel: BossViewModel) {
 
     val floorExpanded = remember { mutableStateMapOf<Int, Boolean>() }
     var section by remember { mutableIntStateOf(0) }
-    val pagerState = rememberPagerState(pageCount = { 9 })
+    val pagerState = rememberPagerState(pageCount = { 10 })
     val hospitalPager = rememberPagerState(pageCount = { 5 })
     val hospitalFloorExpanded = remember { mutableStateMapOf<Int, Boolean>() }
     val scope = rememberCoroutineScope()
     val pages = listOf(
         "Персонаж", "Боссы", "Работенка", "Прокачка", "Заначки",
-        "Катализаторы", "Казино", "PVP", "Дроп",
+        "Катализаторы", "Казино", "PVP", "Эвент", "Дроп",
     )
     val hospitalPages = listOf("Создание", "Бригады", "Постройки", "Боссы", "Дроп")
 
@@ -403,6 +409,16 @@ fun BossScreen(viewModel: BossViewModel) {
                     onRefresh = viewModel::refreshCasinoCatalog,
                 )
                 7 -> PvpTab(ui.pvpSettings, player.combatRating, pvpEnergy, pvpLog, viewModel::setPvpSettings)
+                8 -> EventTab(
+                    settings = ui.eventFight,
+                    snapshot = event,
+                    fightLine = eventFight,
+                    sessionKills = eventSessionKills,
+                    log = eventLog,
+                    refreshing = scanningEvent,
+                    onSettings = viewModel::setEventFight,
+                    onRefresh = viewModel::refreshEvent,
+                )
                 else -> SessionDropTab(sessionDrops)
             }
         }

@@ -9,8 +9,10 @@ import kotlinx.coroutines.launch
 import madhouse.bot.auth.TelegramAuth
 import madhouse.bot.auth.readToken
 import madhouse.bot.auth.tokenFile
+import madhouse.bot.event.EventRouter
 import madhouse.bot.engine.domain.HospitalFightLoop
 import madhouse.bot.engine.domain.HospitalSupplyLoop
+import madhouse.bot.engine.domain.logEvent
 import madhouse.bot.engine.domain.logHospitalCraft
 import madhouse.bot.engine.domain.logHospitalFight
 import madhouse.bot.engine.loop.BossRunner
@@ -65,12 +67,34 @@ object BotEngine {
                         logHospitalCraft("создание остановилось: ${error.message ?: error.javaClass.simpleName}")
                     }
                 }
+                val eventApi = GameApi(token, { renewToken(app) }, { worker.stop })
+                val eventFight = scope.launch {
+                    try {
+                        EventRouter.fightLoop(app.filesDir) { worker.stop }.run(eventApi)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Throwable) {
+                        logEvent("эвент остановился: ${error.message ?: error.javaClass.simpleName}")
+                    }
+                }
+                val eventGiftApi = GameApi(token, { renewToken(app) }, { worker.stop })
+                val eventGift = scope.launch {
+                    try {
+                        EventRouter.giftLoop(app.filesDir) { worker.stop }.run(eventGiftApi)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Throwable) {
+                        logEvent("рулетка остановилась: ${error.message ?: error.javaClass.simpleName}")
+                    }
+                }
                 try {
                     worker.run(token)
                 } finally {
                     worker.stop = true
                     fights.cancel()
                     supply.cancel()
+                    eventFight.cancel()
+                    eventGift.cancel()
                 }
             } catch (error: Throwable) {
                 EngineRuntime.bridge.postLog(

@@ -18,4 +18,5 @@ enum class LogChannel {
     HospitalCrew,
     HospitalFight,
     HospitalBuild,
+    Event,
 }

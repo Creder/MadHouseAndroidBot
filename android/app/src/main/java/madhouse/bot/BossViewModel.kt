@@ -22,6 +22,8 @@ import madhouse.bot.data.BossRow
 import madhouse.bot.data.BossStore
 import madhouse.bot.data.BossUiState
 import madhouse.bot.data.DiceSettings
+import madhouse.bot.event.EventFightSettings
+import madhouse.bot.event.EventSnapshot
 import madhouse.bot.data.GlobalSettings
 import madhouse.bot.data.HospitalBossCatalog
 import madhouse.bot.data.HospitalBossPick
@@ -49,6 +51,7 @@ import madhouse.bot.engine.domain.logDice
 import madhouse.bot.engine.domain.ensureHospitalCatalog
 import madhouse.bot.engine.domain.loadHospitalBosses
 import madhouse.bot.engine.domain.publishHospital
+import madhouse.bot.event.publishEvent
 import madhouse.bot.engine.domain.publishHospitalBosses
 import madhouse.bot.engine.domain.logMutagen
 import madhouse.bot.engine.domain.logPoker
@@ -72,6 +75,7 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     private val scanningBossesFlow = MutableStateFlow(false)
     private val scanningGearFlow = MutableStateFlow(false)
     private val scanningHospitalFlow = MutableStateFlow(false)
+    private val scanningEventFlow = MutableStateFlow(false)
     private val toastFlow = MutableStateFlow<String?>(null)
 
     val scanningWorks: StateFlow<Boolean> = scanningWorksFlow
@@ -79,6 +83,7 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
     val scanningBosses: StateFlow<Boolean> = scanningBossesFlow
     val scanningGear: StateFlow<Boolean> = scanningGearFlow
     val scanningHospital: StateFlow<Boolean> = scanningHospitalFlow
+    val scanningEvent: StateFlow<Boolean> = scanningEventFlow
 
     val battle: StateFlow<BattleSnapshot> = EngineRuntime.bridge.battle
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BattleSnapshot())
@@ -158,6 +163,15 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val hospitalFight: StateFlow<String> = EngineRuntime.hospital.fightStatus
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+    val eventLog: StateFlow<List<String>> = EngineRuntime.bridge.logs
+        .map { rows -> rows.filter { it.first == LogChannel.Event }.map { it.second }.takeLast(120) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val event: StateFlow<EventSnapshot> = EngineRuntime.event.snapshot
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EventSnapshot())
+    val eventFight: StateFlow<String> = EngineRuntime.event.fightStatus
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+    val eventSessionKills: StateFlow<Int> = EngineRuntime.event.sessionKills
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     val player: StateFlow<PlayerCard> = EngineRuntime.player.card
     val mutagenChests: StateFlow<List<MutagenChestCard>> = EngineRuntime.chests.cards
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -232,7 +246,9 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
                         _uiState.update { it.copy(pokerSettings = store.pokerSettings) }
                     }
                     if (store.refreshHospitalCraft()) {
-                        _uiState.update { it.copy(hospitalCraft = store.hospitalCraft) }
+                        _uiState.update {
+                            it.copy(hospitalCraft = store.hospitalCraft, eventFight = store.eventFight)
+                        }
                     }
                 }
                 wasRunning = running
@@ -263,6 +279,7 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
             statProgress = store.statProgress,
             pvpSettings = store.pvpSettings,
             hospitalCraft = store.hospitalCraft,
+            eventFight = store.eventFight,
             settings = store.settings,
             message = store.message,
             setup = setup ?: store.readSetupSnapshot(),
@@ -521,6 +538,37 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(pvpSettings = store.pvpSettings) }
     }
 
+    fun setEventFight(value: EventFightSettings) {
+        store.setEventFight(value)
+        _uiState.update { it.copy(eventFight = store.eventFight) }
+    }
+
+    fun refreshEvent() {
+        if (scanningEventFlow.value) return
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            scanningEventFlow.value = true
+            try {
+                val token = BotEngine.freshToken(app)
+                if (token.isBlank()) {
+                    withContext(Dispatchers.Main) {
+                        toastFlow.value = "Нет сессии — импортируй ключ или Telegram"
+                    }
+                    return@launch
+                }
+                val api = GameApi(token, { BotEngine.renewToken(app) }, { false })
+                publishEvent(api, app.filesDir)
+                withContext(Dispatchers.Main) { toastFlow.value = "Эвент обновлён" }
+            } catch (error: Exception) {
+                withContext(Dispatchers.Main) {
+                    toastFlow.value = error.message ?: "Эвент не прочитал"
+                }
+            } finally {
+                scanningEventFlow.value = false
+            }
+        }
+    }
+
     fun setHospitalProduct(id: String, pick: HospitalCraftPick) {
         store.setHospitalCraft(store.hospitalCraft.with(id, pick))
         _uiState.update { it.copy(hospitalCraft = store.hospitalCraft) }
@@ -682,21 +730,25 @@ class BossViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startBot() {
         reload()
-        if (queueCount == 0) {
-            val text = "Сначала включи «В очереди» у босса и нажми Сохранить"
-            EngineRuntime.bridge.postLog(LogChannel.Main, text)
-            toastFlow.value = text
-            return
-        }
         if (!hasGameAuthSetup(getApplication<Application>().filesDir)) {
             val text = "В Настройках укажи Telegram (api_id, api_hash) или вставь ключ игры"
             EngineRuntime.bridge.postLog(LogChannel.Main, text)
             toastFlow.value = text
             return
         }
+        if (queueCount == 0) {
+            EngineRuntime.bridge.postLog(
+                LogChannel.Main,
+                "Очередь боссов пуста — основной цикл будет ждать; лечебница и эвент работают, если включены",
+            )
+        }
         EngineRuntime.bridge.postLog(LogChannel.Main, "Старт… Оставь приложение на экране, если Telegram попросит код")
         BotService.start(getApplication())
-        toastFlow.value = "Служба запущена — смотри журнал ниже"
+        toastFlow.value = if (queueCount == 0) {
+            "Служба запущена без очереди боссов"
+        } else {
+            "Служба запущена — смотри журнал ниже"
+        }
     }
 
     fun stopBot() {

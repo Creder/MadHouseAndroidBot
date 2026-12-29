@@ -2,6 +2,7 @@ package madhouse.bot.data
 
 import android.content.Context
 import android.net.Uri
+import madhouse.bot.event.EventFightSettings
 import madhouse.bot.data.repository.BossDatabaseRepository
 import madhouse.bot.data.repository.ConfigRepository
 import madhouse.bot.data.repository.LocalJson
@@ -57,6 +58,8 @@ class BossStore(private val context: Context) {
         private set
     var hospitalCraft: HospitalCraftSettings = HospitalCraftSettings()
         private set
+    var eventFight: EventFightSettings = EventFightSettings()
+        private set
     private var hospitalStamp = -1L
     var settings: GlobalSettings = GlobalSettings()
         private set
@@ -70,6 +73,7 @@ class BossStore(private val context: Context) {
         stashLinks = bossDbRepo.readStashLinks()
         val config = configRepo.read()
         hospitalCraft = JsonConfig.parseHospitalCraft(config)
+        eventFight = JsonConfig.parseEventSettings(config)
         hospitalStamp = File(context.filesDir, BotConfig.FILE_NAME).lastModified()
         val db = bossDbRepo.read()
         if (config == null && db == null) {
@@ -252,10 +256,24 @@ class BossStore(private val context: Context) {
         val stamp = if (file.isFile) file.lastModified() else 0L
         if (stamp == hospitalStamp) return false
         hospitalStamp = stamp
-        val next = JsonConfig.parseHospitalCraft(configRepo.read())
-        if (next == hospitalCraft) return false
-        hospitalCraft = next
-        return true
+        val root = configRepo.read()
+        val nextHospital = JsonConfig.parseHospitalCraft(root)
+        val nextEvent = JsonConfig.parseEventSettings(root)
+        var changed = false
+        if (nextHospital != hospitalCraft) {
+            hospitalCraft = nextHospital
+            changed = true
+        }
+        if (nextEvent != eventFight) {
+            eventFight = nextEvent
+            changed = true
+        }
+        return changed
+    }
+
+    fun setEventFight(next: EventFightSettings) {
+        eventFight = next
+        configRepo.writeEvent(next)
     }
 
     fun setPvpSettings(next: PvpSettings) {

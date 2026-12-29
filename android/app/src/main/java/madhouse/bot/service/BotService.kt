@@ -127,7 +127,8 @@ class BotService : Service() {
                 EngineRuntime.bridge.engineRunning,
                 EngineRuntime.hospital.fightNotify,
                 EngineRuntime.hospital.activity,
-            ) { activity, engineRunning, _, _ -> statusLine(engineRunning, activity) }
+                EngineRuntime.event.fightNotify,
+            ) { activity, engineRunning, _, _, _ -> statusLine(engineRunning, activity) }
                 .collect { line -> pushHeldNotification(line) }
         }
     }
@@ -187,7 +188,11 @@ class BotService : Service() {
             else -> "Служба включена"
         }
         val hospital = EngineRuntime.hospital.statusLine()
-        return if (hospital.isBlank()) main else "$main\n$hospital"
+        val event = EngineRuntime.event.statusLine()
+        var line = main
+        if (hospital.isNotBlank()) line = "$line\n$hospital"
+        if (event.isNotBlank()) line = "$line\n$event"
+        return line
     }
 
     private fun notifyStatus(title: String, text: String) {
